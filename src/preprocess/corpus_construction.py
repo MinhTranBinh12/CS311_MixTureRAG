@@ -216,7 +216,7 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="MixRAG Offline Corpus Construction (Module 1)")
-    parser.add_argument("--doc_path", type=str, default=CONFIG["vn_documents_path"], help="Input documents JSON")
+    parser.add_argument("--doc_path", type=str, default=CONFIG["documents_path"], help="Input documents JSON")
     parser.add_argument(
         "--corpus_type",
         type=int,
@@ -224,8 +224,8 @@ if __name__ == "__main__":
         default=4,
         help="1=table-level, 2=H-RCL+joined, 3=H-RCL+para, 4=Dual MixRAG (default), 5=General RCL, 6=Naive Flat",
     )
-    parser.add_argument("--output_embedding_path", type=str, default=CONFIG["vn_embedding_corpus_path"])
-    parser.add_argument("--output_bm25_path", type=str, default=CONFIG["vn_bm25_corpus_path"])
+    parser.add_argument("--output_embedding_path", type=str, default=CONFIG["embedding_corpus_path"])
+    parser.add_argument("--output_bm25_path", type=str, default=CONFIG["bm25_corpus_path"])
     parser.add_argument("--limit", type=int, default=0, help="Total documents to index (0 = all)")
     parser.add_argument("--qa_path", type=str, default="", help="Optional QA JSON to guarantee its gold docs are indexed")
     parser.add_argument("--qa_limit", type=int, default=0, help="Number of QA pairs from --qa_path to cover (0 = all)")

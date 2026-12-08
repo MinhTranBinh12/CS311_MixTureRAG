@@ -63,9 +63,31 @@ def test_safe_eval_and_zero_edge_case():
     assert qa.safe_eval("__import__('os').system('echo hacked')") == ""  # security check
 
 
+SAMPLE_DOCS = [
+    {
+        "uid": "FPT_2024_6T",
+        "metadata": {"ticker": "FPT", "company": "FPT", "year": "2024", "quarter": "6T", "source_file": "sample.pdf"},
+        "paragraphs": [
+            "[Trang 4] Tập đoàn FPT ghi nhận tăng trưởng mạnh ở Khối Công nghệ trong 6 tháng đầu năm 2024.",
+            "[Trang 4] Tập đoàn FPT đặt mục tiêu biên lợi nhuận trước thuế mảng Dịch vụ CNTT nước ngoài tối thiểu 16%.",
+            "[Trang 5] Xem bảng dưới.",
+            "[Trang 6] Tiền và tương đương tiền của FPT đạt 27.960 tỷ VNĐ vào 30/06/2024.",
+        ],
+        "tables": [
+            "<table><tr><th rowspan='2'>Khối kinh doanh</th><th rowspan='2'>Mảng kinh doanh</th>"
+            "<th colspan='2'>6 tháng đầu năm 2023</th><th colspan='2'>6 tháng đầu năm 2024</th></tr>"
+            "<tr><th>Doanh thu (tỷ VNĐ)</th><th>LNTT (tỷ VNĐ)</th><th>Doanh thu (tỷ VNĐ)</th><th>LNTT (tỷ VNĐ)</th></tr>"
+            "<tr><td rowspan='2'>Khối Công nghệ</td><td>Dịch vụ CNTT nước ngoài</td><td>11227</td><td>1834</td><td>14573</td><td>2410</td></tr>"
+            "<tr><td>Dịch vụ CNTT trong nước</td><td>3150</td><td>215</td><td>3420</td><td>248</td></tr>"
+            "<tr><td>Khối Viễn thông</td><td>Dịch vụ viễn thông</td><td>7410</td><td>1490</td><td>8020</td><td>1685</td></tr>"
+            "<tr><td>Khối Giáo dục</td><td>Giáo dục và khác</td><td>2379</td><td>800</td><td>3325</td><td>855</td></tr></table>"
+        ],
+    }
+]
+
+
 def test_html_unmerge_and_passages():
-    docs = json.loads((ROOT_DIR / "data" / "vn_sample_reports.json").read_text(encoding="utf-8"))
-    fpt = docs[0]
+    fpt = SAMPLE_DOCS[0]
     grid = unmerge_html_table(fpt["tables"][0])
     assert len(grid) == 6 and len(grid[0]) == 6
     assert build_path([grid[0], grid[1]], 4) == "6 tháng đầu năm 2024 -> Doanh thu (tỷ VNĐ)"
@@ -77,18 +99,18 @@ def test_html_unmerge_and_passages():
 
 
 def test_dual_corpus_and_end_to_end_chatbot(tmp_path=None):
-    docs_path = ROOT_DIR / "data" / "vn_sample_reports.json"
-    docs = json.loads(docs_path.read_text(encoding="utf-8"))
     mock_client = _MockClient()
 
     tmp_ctx = tempfile.TemporaryDirectory() if tmp_path is None else None
     work_dir = Path(tmp_ctx.name) if tmp_ctx else Path(tmp_path)
     try:
+        docs_path = work_dir / "docs.json"
+        docs_path.write_text(json.dumps(SAMPLE_DOCS, ensure_ascii=False), encoding="utf-8")
         emb_path = work_dir / "emb.pkl"
         bm25_path = work_dir / "bm25.pkl"
 
         df_emb, df_bm25 = build_dual_corpus(
-            documents=docs,
+            documents=SAMPLE_DOCS,
             client=mock_client,
             corpus_type=4,
             embedding_provider="api",
