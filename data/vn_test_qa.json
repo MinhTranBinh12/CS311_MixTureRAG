@@ -1,0 +1,50 @@
+[
+  {
+    "question_uid": "vn_q1",
+    "question": "Trong 6 tháng đầu năm 2024, biên lợi nhuận trước thuế (%) mảng Dịch vụ CNTT nước ngoài của FPT đạt bao nhiêu phần trăm?",
+    "answer": 16.53743,
+    "document_uid": "FPT_2024_6T"
+  },
+  {
+    "question_uid": "vn_q2",
+    "question": "Doanh thu mảng Dịch vụ CNTT trong nước của FPT trong 6 tháng đầu năm 2024 tăng bao nhiêu phần trăm so với 6 tháng đầu năm 2023?",
+    "answer": 8.57143,
+    "document_uid": "FPT_2024_6T"
+  },
+  {
+    "question_uid": "vn_q3",
+    "question": "Tổng lợi nhuận trước thuế (tỷ VNĐ) của toàn Khối Công nghệ FPT trong 6 tháng đầu năm 2024 đạt bao nhiêu?",
+    "answer": 2658,
+    "document_uid": "FPT_2024_6T"
+  },
+  {
+    "question_uid": "vn_q4",
+    "question": "Biết tiền và đầu tư tài chính ngắn hạn của FPT tại 30/06/2024 đạt 27960 tỷ VNĐ, tăng 14.7% so với đầu năm. Giá trị tại thời điểm đầu năm 2024 là bao nhiêu tỷ VNĐ?",
+    "answer": 24376.6347,
+    "document_uid": "FPT_2024_6T"
+  },
+  {
+    "question_uid": "vn_q5",
+    "question": "Doanh thu thuần mảng Xuất khẩu trực tiếp của Vinamilk (VNM) 6 tháng đầu năm 2024 tăng bao nhiêu phần trăm so với cùng kỳ năm 2023?",
+    "answer": 31.69643,
+    "document_uid": "VNM_2024_6T"
+  },
+  {
+    "question_uid": "vn_q6",
+    "question": "Tổng biên lợi nhuận gộp hợp nhất (%) của Vinamilk (VNM) trong 6 tháng đầu năm 2024 đạt bao nhiêu phần trăm?",
+    "answer": 41.3143,
+    "document_uid": "VNM_2024_6T"
+  },
+  {
+    "question_uid": "vn_q7",
+    "question": "Trong 6 tháng đầu năm 2024, lợi nhuận sau thuế của Bách Hóa Xanh (MWG) cải thiện thêm bao nhiêu tỷ VNĐ so với 6 tháng đầu năm 2023?",
+    "answer": 666,
+    "document_uid": "MWG_2024_6T"
+  },
+  {
+    "question_uid": "vn_q8",
+    "question": "Tổng lợi nhuận sau thuế 6 tháng đầu năm 2024 của MWG đã hoàn thành bao nhiêu phần trăm kế hoạch lợi nhuận cả năm 2024?",
+    "answer": 86.45833,
+    "document_uid": "MWG_2024_6T"
+  }
+]

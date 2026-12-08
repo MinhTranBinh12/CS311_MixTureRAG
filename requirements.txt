@@ -1,15 +1,20 @@
-Flask==2.1.2
-nltk==3.8.1
-numpy==1.24.4
-outlines==0.2.3
-pandas==1.5.3
-pydantic==1.10.7
-rank_bm25==0.2.2
-Requests==2.32.3
-scipy==1.8.0
-sentence_transformers==2.2.2
-sympy==1.14.0
-tiktoken==0.9.0
-torch==2.7.0
-tqdm==4.63.1
-transformers==4.27.4
+# Core MixRAG & FinTech QA Chatbot dependencies (Python 3.10+ / Windows friendly)
+openai>=1.50.0
+python-dotenv>=1.0.1
+pandas>=2.0.0
+numpy>=1.24.0
+scipy>=1.10.0
+rank-bm25>=0.2.2
+tiktoken>=0.7.0
+beautifulsoup4>=4.12.0
+sympy>=1.12
+tqdm>=4.66.0
+requests>=2.31.0
+nltk>=3.8.1
+
+# PDF BCTC Parsing & Streamlit Demo UI
+pdfplumber>=0.11.0
+streamlit>=1.38.0
+
+# Local free multilingual embeddings (required when using Groq, which has no /embeddings endpoint)
+sentence-transformers>=5.0.0

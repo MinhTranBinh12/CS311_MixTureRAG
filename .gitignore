@@ -1,0 +1,25 @@
+# Secrets & local environment (NEVER push API keys!)
+.env
+.env.*
+!.env.example
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Generated corpora & intermediate experiment outputs
+src/Corpus/*.pkl
+src/intermidiate_output_file/
+src/ex_0115/
+result/exp_*/
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
