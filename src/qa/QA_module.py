@@ -13,7 +13,7 @@ SRC_DIR = Path(__file__).resolve().parent.parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from config import CONFIG, PROMPT_DIR
+from config import PROMPT_DIR
 
 port_map = {
     "llama-3.1-8B": 6666,
@@ -48,10 +48,9 @@ class QA_module:
         dev_doc_path: Optional[str] = None,
         dev_qa_path: Optional[str] = None,
         use_calculator: bool = True,
-        model_RECAP_qa: str = "gemini-2.5-flash",
+        model_RECAP_qa: str = "openai/gpt-oss-120b",
         client=None,
-        lang: Optional[str] = None,
-        prompt_file: Optional[str] = None,
+        prompt_file: str = "qa_RECAP.md",
         use_local_http: bool = False,
     ):
         """Initialize RECAP QA module with document/QA paths, model info, and OpenAI-compatible client."""
@@ -60,14 +59,8 @@ class QA_module:
         self.client = client
         self.model_RECAP_qa = model_RECAP_qa
         self.use_calculator = use_calculator
-        self.lang = lang or CONFIG.get("lang", "en")
         self.use_local_http = use_local_http
-
-        if prompt_file:
-            self.prompt_path = PROMPT_DIR / prompt_file
-        else:
-            default_prompt = "qa_RECAP_vi.md" if self.lang == "vi" else "qa_RECAP.md"
-            self.prompt_path = PROMPT_DIR / default_prompt
+        self.prompt_path = PROMPT_DIR / prompt_file
 
     def call_oneshot_RECAP_prompt(
         self,
@@ -151,7 +144,6 @@ class QA_module:
             if isinstance(node, ast.BinOp) and type(node.op) in allowed_operators:
                 left = eval_node(node.left)
                 right = eval_node(node.right)
-                # Guard against DoS via giant exponentiation
                 if isinstance(node.op, ast.Pow) and abs(right) > 100:
                     raise ValueError("Exponent too large")
                 return allowed_operators[type(node.op)](left, right)
@@ -180,18 +172,17 @@ class QA_module:
         document: Optional[Dict[str, Any]],
         model_RECAP_qa: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Interactive single-question RECAP QA with external calculator verification and citation."""
+        """Interactive single-question RECAP QA with external calculator verification."""
         if document is None:
             return {
                 "question": question,
                 "document_uid": "",
-                "direct_answer": "Không tìm thấy tài liệu phù hợp.",
+                "direct_answer": "No matching document found.",
                 "formula": "",
                 "formula_ans": "",
-                "final_answer": "Không tìm thấy tài liệu phù hợp.",
+                "final_answer": "No matching document found.",
                 "used_calculator": False,
                 "full_reasoning": "",
-                "citation": {},
             }
 
         paragraphs = document.get("paragraphs", [])
@@ -200,19 +191,9 @@ class QA_module:
             paragraphs, tables, question, model_RECAP_qa or self.model_RECAP_qa
         )
 
-        # Rule-based selector (fix: treat 0 / 0.0 as valid numeric result!)
+        # Rule-based selector (treats 0 / 0.0 as valid numeric result)
         has_calc = self.use_calculator and formula_ans != ""
         final_answer = formula_ans if has_calc else (direct_ans or full_reasoning)
-
-        meta = document.get("metadata") or {}
-        citation = {
-            "document_uid": document.get("uid", ""),
-            "ticker": meta.get("ticker", ""),
-            "company": meta.get("company", ""),
-            "year": meta.get("year", ""),
-            "quarter": meta.get("quarter", ""),
-            "source_file": meta.get("source_file", document.get("uid", "")),
-        }
 
         return {
             "question": question,
@@ -223,7 +204,6 @@ class QA_module:
             "final_answer": final_answer,
             "used_calculator": has_calc,
             "full_reasoning": full_reasoning,
-            "citation": citation,
         }
 
     def load_documents_and_qa(self):

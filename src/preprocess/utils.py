@@ -4,7 +4,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from bs4 import BeautifulSoup
 
@@ -17,12 +17,6 @@ if str(SRC_DIR) not in sys.path:
 
 from config import CONFIG, PROMPT_DIR
 from utils import get_embedding, read_json_file  # re-exported for callers
-
-VIETNAMESE_CHAR_RE = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE)
-
-
-def _is_vietnamese(text: str) -> bool:
-    return bool(VIETNAMESE_CHAR_RE.search(text or ""))
 
 
 def _parse_llm_list(raw_output: str) -> List[str]:
@@ -164,7 +158,7 @@ def split_and_filter_passages(
 ) -> List[str]:
     """
     Paper Section 4.1.3 Passage Processing:
-    - Optional lightweight LLM coreference resolution (especially useful for Vietnamese pronouns like 'Nó', 'Công ty').
+    - Optional coreference resolution (LLM-assisted) to replace vague pronouns with explicit entities.
     - Sentence-level segmentation (ignoring '## Table N ##' markers).
     - Drop short noisy sentences (< min_words words).
     """
@@ -177,12 +171,11 @@ def split_and_filter_passages(
 
     if resolve_coref and client is not None:
         joined = "\n".join(cleaned_paras)
-        llm_model = model or CONFIG.get("model_summary", "gemini-2.5-flash")
-        lang_hint = "tiếng Việt" if _is_vietnamese(joined) else "the same language as the input"
+        llm_model = model or CONFIG.get("model_summary", "openai/gpt-oss-120b")
         prompt = (
-            f"Rewrite the following financial text in {lang_hint} by resolving pronouns and vague references "
-            "(e.g., 'Nó', 'Công ty này', 'Tập đoàn', 'It', 'The company') to explicit entity names so each sentence "
-            "is self-contained. Keep all numbers and facts exact. Output only the rewritten sentences.\n"
+            "Rewrite the following financial text by resolving pronouns and vague references "
+            "(e.g., 'It', 'They', 'The company') to explicit entity names so each sentence is self-contained. "
+            "Keep all numbers and facts exact. Output only the rewritten sentences.\n"
             f"Context: {doc_context}\n\nText:\n{joined}"
         )
         try:
@@ -199,13 +192,10 @@ def split_and_filter_passages(
 
     sentences: List[str] = []
     for para in cleaned_paras:
-        # Split on sentence-ending punctuation followed by whitespace (preserves decimals like 14.573 or 16.5%)
-        parts = re.split(r"(?<=[.!?])\s+(?=[A-ZÀ-Ỹ0-9\"'“])", para)
+        parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'“])", para)
         for sent in parts:
             s = sent.strip()
-            # Exclude page-citation prefix like "[Trang 5]" when counting content words
-            content_only = re.sub(r"^\[(?:Trang|Page)\s+\d+\]\s*", "", s, flags=re.IGNORECASE)
-            if len(content_only.split()) >= min_words:
+            if len(s.split()) >= min_words:
                 sentences.append(s)
     return sentences
 
@@ -251,7 +241,7 @@ def table_row_column_general_summary(
         .replace("{{Top_Header}}", str(top_header))
     )
 
-    llm_model = model or CONFIG.get("model_summary", "gemini-2.5-flash")
+    llm_model = model or CONFIG.get("model_summary", "openai/gpt-oss-120b")
     output = _chat_with_retry(
         client,
         llm_model,
@@ -283,15 +273,7 @@ def table_row_column_summary(
         .replace("{{Top_Header}}", str(hi_top_header))
     )
 
-    if _is_vietnamese(table_block):
-        prompt += (
-            "\n\n### Language Requirement\n"
-            "The table is in Vietnamese. Generate all row and column hierarchical summaries in clear Vietnamese, "
-            "preserving full parent->child header paths (e.g., Khối/Khu vực -> Chỉ tiêu, Năm/Kỳ -> Doanh thu/LNTT) "
-            "and entity/company name. Return ONLY a valid JSON list of strings."
-        )
-
-    llm_model = model or CONFIG.get("model_summary", "gemini-2.5-flash")
+    llm_model = model or CONFIG.get("model_summary", "openai/gpt-oss-120b")
     output = _chat_with_retry(
         client,
         llm_model,
@@ -302,7 +284,6 @@ def table_row_column_summary(
     parsed = _parse_llm_list(output)
     if parsed:
         return parsed
-    # Safe fallback so pipeline never crashes on a malformed table
     return [f"Table {table_id} ({doc_context}): top={hi_top_header}, left={hi_left_header}"]
 
 
@@ -316,26 +297,15 @@ def table_summary(
     """Generate a single Table-Level Summary for BM25 Corpus (preserves IDF per paper Section 4.2)."""
     left_headers = extract_left_header(table_html)
     top_headers = extract_top_header(table_html)
-    is_vi = _is_vietnamese(f"{doc_context} {top_headers} {left_headers}")
 
-    if is_vi:
-        prompt = (
-            f"Hãy tóm tắt ngắn gọn (1–2 câu tiếng Việt) nội dung tổng quan của Bảng {table_id} "
-            f"thuộc tài liệu '{doc_context}' dựa trên cấu trúc tiêu đề sau:\n"
-            f"- Tiêu đề trên (cột): {top_headers}\n"
-            f"- Tiêu đề trái (hàng): {left_headers}\n"
-            "Nêu rõ tên doanh nghiệp (nếu có), kỳ báo cáo, các nhóm chỉ tiêu chính và đơn vị tính. "
-            "Chỉ trả về câu tóm tắt, không thêm giải thích."
-        )
-    else:
-        prompt = (
-            f"Summarize the information in hierarchical Table {table_id} ({doc_context}) with the following headers:\n"
-            f"Top_headers: {top_headers}\nLeft_headers: {left_headers}\n"
-            "Give a concise one-sentence summary mentioning entity, time periods, and key metrics. "
-            "Output ONLY this one-sentence summary."
-        )
+    prompt = (
+        f"Summarize the information in hierarchical Table {table_id} ({doc_context}) with the following headers:\n"
+        f"Top_headers: {top_headers}\nLeft_headers: {left_headers}\n"
+        "Give a concise one-sentence summary mentioning entity, time periods, and key metrics. "
+        "Output ONLY this one-sentence summary."
+    )
 
-    llm_model = model or CONFIG.get("model_summary", "gemini-2.5-flash")
+    llm_model = model or CONFIG.get("model_summary", "openai/gpt-oss-120b")
     return _chat_with_retry(
         client,
         llm_model,

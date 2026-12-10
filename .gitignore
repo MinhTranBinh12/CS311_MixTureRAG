@@ -12,9 +12,8 @@ __pycache__/
 venv/
 env/
 
-# Local demo files (keep locally for demo, do not push to Git)
+# Local demo UI (keep locally, do not push to Git unless desired)
 app.py
-data/
 
 # Generated corpora & intermediate experiment outputs
 src/Corpus/*.pkl

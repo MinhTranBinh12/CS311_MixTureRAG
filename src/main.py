@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from config import CONFIG, RESULT_DIR
+from config import CONFIG
 from evaluate import evaluation_prediction_result
 from qa import QA_module
 from reranker import LLM_reranker
@@ -13,7 +13,7 @@ from utils import filter as filter_chunks, get_llm_client, load_corpus, load_dat
 
 
 def parse_arguments():
-    parser = argparse.ArgumentParser(description="MixRAG Batch Retrieval, Reranking, RECAP QA & Evaluation")
+    parser = argparse.ArgumentParser(description="MixRAG Batch Retrieval, Reranking, RECAP QA & Evaluation (DocLibRAG)")
     parser.add_argument("--documents_path", type=str, help="Path to documents JSON file")
     parser.add_argument("--qa_path", type=str, help="Path to QA JSON file")
     parser.add_argument("--output_dir", type=str, help="Output file path for stage 3 predictions")
@@ -23,7 +23,7 @@ def parse_arguments():
     parser.add_argument("--top_n_bm25", type=int, help="Top-N documents from BM25 retrieval")
     parser.add_argument("--model_RECAP_qa", type=str, help="LLM model for RECAP QA")
     parser.add_argument("--model_LLM_reranker", type=str, help="LLM model for Reranker")
-    parser.add_argument("--lang", type=str, choices=["en", "vi"], help="Prompt language (en for DocLibRAG, vi for VN)")
+    parser.add_argument("--prompt_file", type=str, default="qa_RECAP.md", help="Prompt template in src/prompt/")
     parser.add_argument("--limit", type=int, default=0, help="Evaluate only the first N questions (0 = all)")
     parser.add_argument(
         "--ablation",
@@ -48,7 +48,6 @@ def parse_arguments():
         "top_n_bm25",
         "model_RECAP_qa",
         "model_LLM_reranker",
-        "lang",
     ):
         val = getattr(args, key)
         if val is not None:
@@ -58,6 +57,7 @@ def parse_arguments():
     cfg["use_calculator"] = not args.no_calculator
     cfg["limit"] = args.limit
     cfg["ablation"] = args.ablation
+    cfg["prompt_file"] = args.prompt_file
 
     if args.ablation == "no_bm25":
         cfg["use_bm25"] = False
@@ -167,7 +167,7 @@ def main():
         use_calculator=config["use_calculator"],
         model_RECAP_qa=config["model_RECAP_qa"],
         client=client,
-        lang=config["lang"],
+        prompt_file=config["prompt_file"],
     )
     stage3_output = qa_stage.run_QA(qa_input)
     save_json_file(stage3_output, stage_3_output_path)
