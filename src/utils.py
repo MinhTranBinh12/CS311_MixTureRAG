@@ -101,6 +101,46 @@ def get_embedding(
     raise RuntimeError(f"Embedding API failed after {max_retries} attempts: {last_err}")
 
 
+def get_embeddings_batch(
+    texts: List[str],
+    client: Optional[OpenAI] = None,
+    model: Optional[str] = None,
+    provider: Optional[str] = None,
+    batch_size: int = 64,
+    show_progress: bool = False,
+) -> List[List[float]]:
+    """Batch dense vector embeddings (fast vectorized path for local SentenceTransformer)."""
+    if not texts:
+        return []
+    embed_provider = provider or CONFIG.get("embedding_provider", "api")
+    embed_model = model or CONFIG.get("embedding_model", "gemini-embedding-001")
+    clean_texts = [(t or "").strip() or "empty" for t in texts]
+
+    if embed_provider == "local":
+        if embed_model not in _LOCAL_EMBED_MODELS:
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Chưa cài `sentence-transformers` cho Embedding local. Hãy chạy:\n"
+                    "pip install torch --index-url https://download.pytorch.org/whl/cpu\n"
+                    "pip install -U sentence-transformers"
+                ) from exc
+            _LOCAL_EMBED_MODELS[embed_model] = SentenceTransformer(embed_model)
+        vecs = _LOCAL_EMBED_MODELS[embed_model].encode(
+            clean_texts,
+            batch_size=batch_size,
+            normalize_embeddings=True,
+            show_progress_bar=show_progress,
+        )
+        return [v.tolist() for v in vecs]
+
+    return [
+        get_embedding(c, client=client, model=embed_model, provider=embed_provider)
+        for c in clean_texts
+    ]
+
+
 def cosine_similarity(a, b) -> float:
     vec_a = np.asarray(a, dtype=np.float32)
     vec_b = np.asarray(b, dtype=np.float32)

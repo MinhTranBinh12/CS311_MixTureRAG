@@ -1,4 +1,6 @@
 import argparse
+import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -15,9 +17,10 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from config import CONFIG
-from utils import get_embedding, get_llm_client, read_json_file, tokenize_text
+from utils import get_embedding, get_embeddings_batch, get_llm_client, read_json_file, tokenize_text
 from preprocess.utils import (
     split_and_filter_passages,
+    summarize_document_tables_hrcl,
     table_row_column_general_summary,
     table_row_column_summary,
     table_summary,
@@ -27,7 +30,14 @@ from preprocess.utils import (
 def _doc_context_str(doc: Dict[str, Any]) -> str:
     meta = doc.get("metadata") or {}
     parts = [meta.get("company", ""), meta.get("ticker", ""), meta.get("year", ""), meta.get("quarter", "")]
-    return " ".join(p for p in parts if p).strip() or doc.get("uid", "")
+    meta_ctx = " ".join(p for p in parts if p).strip()
+    if meta_ctx:
+        return meta_ctx
+    for p in doc.get("paragraphs") or []:
+        s = (p or "").strip()
+        if len(s.split()) >= 5 and not s.startswith("## Table"):
+            return s[:180]
+    return doc.get("uid", "")
 
 
 def _meta_cols(doc: Dict[str, Any]) -> Dict[str, str]:
@@ -62,6 +72,53 @@ def prepare_bm25_corpus(df_chunks, save_path: Optional[str] = None) -> pd.DataFr
     return df_bm25
 
 
+def _load_checkpoint(checkpoint_path: Optional[str], corpus_type: int) -> Tuple[set, List[Dict[str, Any]], List[Dict[str, Any]]]:
+    if not checkpoint_path:
+        return set(), [], []
+    p = Path(checkpoint_path)
+    if not p.exists():
+        return set(), [], []
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if data.get("corpus_type") != corpus_type:
+            print(f"[Checkpoint] Ignoring {p} (corpus_type={data.get('corpus_type')} != {corpus_type}).")
+            return set(), [], []
+        completed = set(data.get("completed_uids", []))
+        emb_chunks = list(data.get("emb_chunks", []))
+        bm25_chunks = list(data.get("bm25_chunks", []))
+        print(
+            f"[Checkpoint] Resuming from {p}: {len(completed)} docs already done "
+            f"({len(emb_chunks)} emb chunks, {len(bm25_chunks)} bm25 chunks).",
+            flush=True,
+        )
+        return completed, emb_chunks, bm25_chunks
+    except Exception as exc:
+        print(f"[Checkpoint] Warning: failed to load {p} ({exc}); starting fresh.", flush=True)
+        return set(), [], []
+
+
+def _save_checkpoint(
+    checkpoint_path: Optional[str],
+    corpus_type: int,
+    completed_uids: set,
+    emb_chunks: List[Dict[str, Any]],
+    bm25_chunks: List[Dict[str, Any]],
+) -> None:
+    if not checkpoint_path:
+        return
+    p = Path(checkpoint_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = p.with_suffix(p.suffix + ".tmp")
+    payload = {
+        "corpus_type": corpus_type,
+        "completed_uids": sorted(completed_uids),
+        "emb_chunks": emb_chunks,
+        "bm25_chunks": bm25_chunks,
+    }
+    tmp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp_path, p)
+
+
 def build_dual_corpus(
     documents: List[Dict[str, Any]],
     client,
@@ -73,6 +130,8 @@ def build_dual_corpus(
     output_embedding_path: Optional[str] = None,
     output_bm25_path: Optional[str] = None,
     show_progress: bool = True,
+    checkpoint_path: Optional[str] = None,
+    batch_tables: bool = False,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     Build Embedding & BM25 corpora.
@@ -87,16 +146,21 @@ def build_dual_corpus(
       5 = General RCL (flat headers, for Ablation)
       6 = Naive RAG Baseline (flat Markdown-like table + raw paragraphs, no H-RCL)
     """
-    emb_chunks: List[Dict[str, Any]] = []
-    bm25_chunks: List[Dict[str, Any]] = []
+    completed_uids, emb_chunks, bm25_chunks = _load_checkpoint(checkpoint_path, corpus_type)
 
     iterator = tqdm(documents, desc="Building MixRAG Corpus") if show_progress else documents
     for document in iterator:
+        uid = document.get("uid", "N/A")
+        if uid in completed_uids:
+            continue
+
         paragraphs = document.get("paragraphs", [])
         tables = document.get("tables", [])
-        uid = document.get("uid", "N/A")
         ctx = _doc_context_str(document)
         mcols = _meta_cols(document)
+
+        doc_emb: List[Dict[str, Any]] = []
+        doc_bm25: List[Dict[str, Any]] = []
 
         # 1. Text passages (Public Corpus)
         if corpus_type == 4:
@@ -110,58 +174,78 @@ def build_dual_corpus(
             )
             for j, sent in enumerate(text_chunks):
                 row = {"document_uid": uid, "content": sent, "label": f"Text {j}", **mcols}
-                emb_chunks.append(row)
-                bm25_chunks.append(row)
+                doc_emb.append(row)
+                doc_bm25.append(row)
         elif corpus_type in (2, 5):
             row = {"document_uid": uid, "content": "\n".join(paragraphs), "label": "paragraph", **mcols}
-            emb_chunks.append(row)
-            bm25_chunks.append(row)
+            doc_emb.append(row)
+            doc_bm25.append(row)
         else:
             for j, text in enumerate(paragraphs):
                 if text and text.strip():
                     row = {"document_uid": uid, "content": text.strip(), "label": f"Paragraph {j}", **mcols}
-                    emb_chunks.append(row)
-                    bm25_chunks.append(row)
+                    doc_emb.append(row)
+                    doc_bm25.append(row)
 
         # 2. Tables
-        for i, table in enumerate(tables):
-            if corpus_type == 1:
-                tsum = table_summary(client, table, i, model=model_summary, doc_context=ctx)
-                row = {"document_uid": uid, "content": tsum, "label": f"Table {i}", **mcols}
-                emb_chunks.append(row)
-                bm25_chunks.append(row)
-            elif corpus_type in (2, 3):
-                hrcl_list = table_row_column_summary(client, table, i, model=model_summary, doc_context=ctx)
+        if corpus_type == 4 and batch_tables and tables:
+            batched = summarize_document_tables_hrcl(
+                client=client,
+                tables=tables,
+                model=model_summary,
+                doc_context=ctx,
+            )
+            for i, (hrcl_list, tsum) in enumerate(batched):
                 for s in hrcl_list:
-                    row = {"document_uid": uid, "content": s, "label": f"Table {i} (H-RCL)", **mcols}
-                    emb_chunks.append(row)
-                    bm25_chunks.append(row)
-            elif corpus_type == 4:
-                # Dual Corpus per paper: H-RCL -> Embedding Corpus; Table-Level -> BM25 Corpus
-                hrcl_list = table_row_column_summary(client, table, i, model=model_summary, doc_context=ctx)
-                for s in hrcl_list:
-                    emb_chunks.append({"document_uid": uid, "content": s, "label": f"Table {i} (H-RCL)", **mcols})
-                tsum = table_summary(client, table, i, model=model_summary, doc_context=ctx)
-                bm25_chunks.append({"document_uid": uid, "content": tsum, "label": f"Table {i} (Summary)", **mcols})
-            elif corpus_type == 5:
-                gen_list = table_row_column_general_summary(client, table, i, model=model_summary)
-                for s in gen_list:
-                    row = {"document_uid": uid, "content": s, "label": f"Table {i} (General RCL)", **mcols}
-                    emb_chunks.append(row)
-                    bm25_chunks.append(row)
-            elif corpus_type == 6:
-                flat = _flatten_html_table(table)
-                row = {"document_uid": uid, "content": flat, "label": f"Table {i} (Flat)", **mcols}
-                emb_chunks.append(row)
-                bm25_chunks.append(row)
+                    doc_emb.append({"document_uid": uid, "content": s, "label": f"Table {i} (H-RCL)", **mcols})
+                doc_bm25.append({"document_uid": uid, "content": tsum, "label": f"Table {i} (Summary)", **mcols})
+        else:
+            for i, table in enumerate(tables):
+                if corpus_type == 1:
+                    tsum = table_summary(client, table, i, model=model_summary, doc_context=ctx)
+                    row = {"document_uid": uid, "content": tsum, "label": f"Table {i}", **mcols}
+                    doc_emb.append(row)
+                    doc_bm25.append(row)
+                elif corpus_type in (2, 3):
+                    hrcl_list = table_row_column_summary(client, table, i, model=model_summary, doc_context=ctx)
+                    for s in hrcl_list:
+                        row = {"document_uid": uid, "content": s, "label": f"Table {i} (H-RCL)", **mcols}
+                        doc_emb.append(row)
+                        doc_bm25.append(row)
+                elif corpus_type == 4:
+                    # Dual Corpus per paper: H-RCL -> Embedding Corpus; Table-Level -> BM25 Corpus
+                    hrcl_list = table_row_column_summary(client, table, i, model=model_summary, doc_context=ctx)
+                    for s in hrcl_list:
+                        doc_emb.append({"document_uid": uid, "content": s, "label": f"Table {i} (H-RCL)", **mcols})
+                    tsum = table_summary(client, table, i, model=model_summary, doc_context=ctx)
+                    doc_bm25.append({"document_uid": uid, "content": tsum, "label": f"Table {i} (Summary)", **mcols})
+                elif corpus_type == 5:
+                    gen_list = table_row_column_general_summary(client, table, i, model=model_summary)
+                    for s in gen_list:
+                        row = {"document_uid": uid, "content": s, "label": f"Table {i} (General RCL)", **mcols}
+                        doc_emb.append(row)
+                        doc_bm25.append(row)
+                elif corpus_type == 6:
+                    flat = _flatten_html_table(table)
+                    row = {"document_uid": uid, "content": flat, "label": f"Table {i} (Flat)", **mcols}
+                    doc_emb.append(row)
+                    doc_bm25.append(row)
+
+        # Commit document atomically to checkpoint only after all its passages & tables succeed
+        emb_chunks.extend(doc_emb)
+        bm25_chunks.extend(doc_bm25)
+        completed_uids.add(uid)
+        _save_checkpoint(checkpoint_path, corpus_type, completed_uids, emb_chunks, bm25_chunks)
 
     df_emb = pd.DataFrame(emb_chunks)
     if not df_emb.empty:
-        embed_iter = tqdm(df_emb["content"].tolist(), desc="Embedding chunks") if show_progress else df_emb["content"].tolist()
-        df_emb["ada_v2"] = [
-            get_embedding(c, client=client, model=embedding_model, provider=embedding_provider)
-            for c in embed_iter
-        ]
+        df_emb["ada_v2"] = get_embeddings_batch(
+            df_emb["content"].tolist(),
+            client=client,
+            model=embedding_model,
+            provider=embedding_provider,
+            show_progress=show_progress,
+        )
     else:
         df_emb = pd.DataFrame(columns=["document_uid", "content", "label", "ticker", "year", "ada_v2"])
 
@@ -170,6 +254,14 @@ def build_dual_corpus(
         df_emb.to_pickle(output_embedding_path)
 
     df_bm25 = prepare_bm25_corpus(bm25_chunks, save_path=output_bm25_path)
+
+    # Remove temporary checkpoint once both final .pkl outputs are written cleanly
+    if checkpoint_path and Path(checkpoint_path).exists():
+        try:
+            Path(checkpoint_path).unlink()
+        except OSError:
+            pass
+
     return df_emb, df_bm25
 
 
@@ -203,6 +295,9 @@ def main(args):
     documents = read_json_file(args.doc_path)
     documents = select_documents(documents, limit=args.limit, qa_path=args.qa_path, qa_limit=args.qa_limit)
     client = get_llm_client(CONFIG)
+    ckpt_path = None
+    if not args.no_checkpoint:
+        ckpt_path = args.checkpoint_path or f"{args.output_embedding_path}.ckpt.json"
     build_dual_corpus(
         documents=documents,
         client=client,
@@ -211,6 +306,8 @@ def main(args):
         output_embedding_path=args.output_embedding_path,
         output_bm25_path=args.output_bm25_path,
         show_progress=True,
+        checkpoint_path=ckpt_path,
+        batch_tables=not args.no_batch_tables,
     )
 
 
@@ -230,5 +327,8 @@ if __name__ == "__main__":
     parser.add_argument("--qa_path", type=str, default="", help="Optional QA JSON to guarantee its gold docs are indexed")
     parser.add_argument("--qa_limit", type=int, default=0, help="Number of QA pairs from --qa_path to cover (0 = all)")
     parser.add_argument("--resolve_coref", action="store_true", help="Enable LLM coreference resolution on passages")
+    parser.add_argument("--checkpoint_path", type=str, default="", help="Optional path for per-doc JSON checkpoint")
+    parser.add_argument("--no_checkpoint", action="store_true", help="Disable automatic checkpoint/resume")
+    parser.add_argument("--no_batch_tables", action="store_true", help="Disable per-document Paper Eq.4 batched H-RCL+Summary calls")
     main(parser.parse_args())
     print("Finished building corpus!")
