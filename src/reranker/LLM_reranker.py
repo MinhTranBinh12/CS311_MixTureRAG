@@ -131,6 +131,9 @@ class LLM_reranker:
                     answer = (response.choices[0].message.content or "").strip()
                     break
                 except Exception as exc:
+                    err_low = str(exc).lower()
+                    if "tokens per day" in err_low or "requests per day" in err_low:
+                        raise RuntimeError(f"Daily quota reached during reranking: {exc}") from exc
                     if attempt < retries - 1:
                         time.sleep(delay)
                         delay = min(delay * 2, 30.0)
@@ -140,13 +143,31 @@ class LLM_reranker:
 
         return _parse_uid_list(answer, candidate_uids)
 
-    def run_llm_rerank(self) -> List[Dict[str, Any]]:
+    def run_llm_rerank(
+        self,
+        checkpoint_path: Optional[str] = None,
+        resume: bool = False,
+    ) -> List[Dict[str, Any]]:
+        done_map: Dict[str, Dict[str, Any]] = {}
+        if resume and checkpoint_path and Path(checkpoint_path).exists():
+            with open(checkpoint_path, "r", encoding="utf-8") as f:
+                for row in json.load(f):
+                    done_map[row["question"]] = row
+
         qa_input = []
         for entry in tqdm(self.output_list2, desc="Stage 2: LLM Reranking"):
             question = entry["question"]
+            if question in done_map:
+                qa_input.append(done_map[question])
+                continue
             related_docs = entry["related_doc"]
             related_top1 = self.rerank_single(question, related_docs)
-            qa_input.append({"question": question, "related_top1": related_top1})
+            row = {"question": question, "related_top1": related_top1}
+            qa_input.append(row)
+            if checkpoint_path:
+                Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
+                with open(checkpoint_path, "w", encoding="utf-8") as f:
+                    json.dump(qa_input, f, indent=4, ensure_ascii=False)
         return qa_input
 
     def hit_rate_evaluate(self, qa_input: List[Dict[str, Any]]) -> float:

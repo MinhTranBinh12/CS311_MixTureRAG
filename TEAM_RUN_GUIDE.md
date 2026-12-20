@@ -1,193 +1,152 @@
-# Phân Công Công Việc & Hướng Dẫn Chạy Chi Tiết Cho Nhóm 3 Người (MixRAG — DocLibRAG)
+# Kế Hoạch Triển Khai, Pipeline Tổng Thể & Phân Công 3 Người (Dựa Trên Kết Quả `CS313_Result`)
 
-> **Phạm vi dự án:** Tái hiện, đánh giá so sánh và xây dựng Demo Live Chatbot QA Phân tích Tài liệu Tài chính & Bảng phân cấp trên **bộ dữ liệu gốc `DocLibRAG` (tiếng Anh)** theo bài báo *Mixture-of-RAG (arXiv:2504.09554v3)*.
+> **Phạm vi dự án:** Tái hiện, đánh giá đối chứng và xây dựng **Demo 2 Tab (Offline Side-by-Side + Live Query)** cho framework **Mixture-of-RAG (MixRAG, arXiv:2504.09554v3)** trên quy mô đầy đủ **`DocLibRAG` (2,178 tài liệu / 976 câu `dev+test`)** và bộ mở rộng **`TAT-QA` (1,663 câu `test`)**, **tái sử dụng toàn bộ sản phẩm đã chạy sẵn trong [`CS313_Result/`](CS313_Result/)** để giảm chi phí call API về **\$0** cho toàn bộ phần thực nghiệm.
 
 ---
 
-## 0. Thiết lập chung cho CẢ 3 NGƯỜI (chạy 1 lần trên từng máy)
+## 1. Pipeline Tổng Thể Quá Trình Xây Dựng ("Train" / Indexing), Đánh Giá & Demo
 
-Mỗi thành viên tạo **1 Groq API Key miễn phí riêng** tại [console.groq.com/keys](https://console.groq.com/keys) (cả nhóm có **3× hạn mức miễn phí**). Cả 3 người dùng **cùng 1 cặp model** để đảm bảo so sánh công bằng tuyệt đối:
-* **LLM (Groq Free Tier):** `openai/gpt-oss-120b` *(hoặc cả nhóm thống nhất đổi sang `openai/gpt-oss-20b` nếu muốn tốc độ gấp đôi)*
-* **Embedding (Local miễn phí):** `intfloat/multilingual-e5-small` (`EMBEDDING_PROVIDER=local`)
+> **Lưu ý kỹ thuật:** MixRAG là kiến trúc **training-free** (không fine-tune trọng số LLM). Toàn bộ quá trình xây dựng hệ thống gồm **4 giai đoạn nối tiếp** — trong đó **Giai đoạn 1–3 đã hoàn tất sẵn trong `CS313_Result/`**, nhóm chỉ cần **nối dữ liệu, chuẩn hóa đánh giá và chạy Demo (Giai đoạn 4)**.
 
-```powershell
-cd d:\Slide_Data_Mining_Nhom7\QA_Chat_Bot\Mixture-of-RAG
+```mermaid
+flowchart TD
+    RAW["Bộ dữ liệu gốc\nDocLibRAG (2,178 docs, 976 dev+test QA)\nTAT-QA (1,663 test QA)"]
 
-python -m pip install -r requirements.txt
-python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -U sentence-transformers
+    subgraph P1["Người 1 — Dataset & Traditional RAG Baseline"]
+        B1["Documents-chunks (2).zip + TAT-QA.zip\nChuẩn hóa văn bản & chia chunk phẳng (512 tok, overlap 64)"]
+        B2["embedding.zip\nVector phẳng text-embedding-3-large (3,072d)\nDocLibRAG: 18,552 chunks | TAT-QA: 3,970 chunks"]
+        B3["results_traditionalRAG.zip\nDense Retrieval + LLM (gpt-4.1, gpt-4.1-mini, qwen2.5-7b)\nDocLibRAG (976 câu) & TAT-QA (1,663 câu)"]
+        B1 --> B2 --> B3
+    end
 
-copy .env.example .env
-# Mở .env dán Groq API key (gsk_...) vào dòng LLM_API_KEY
+    subgraph P2["Người 2 — Mô-đun 1: H-RCL & Dual Corpus"]
+        H1["Tiền xử lý bảng HTML phân cấp (unmerge + build_path Eq. 4)\nTách câu văn bản (Public Corpus) + H-RCL + Table-Level Summary"]
+        H2["HRCL_Corpus_Full.zip (DocLibRAG — 2,178 docs)\n• full_embedding_corpus.pkl (5.44 GB)\n• full_bm25_corpus.pkl (69.3 MB)"]
+        H3["TATQA_Corpus_Full.zip (TAT-QA)\n• full_embedding_corpus.pkl (672.7 MB)\n• full_bm25_corpus.pkl (680.7 MB)"]
+        H1 --> H2
+        H1 --> H3
+    end
 
-# Kiểm tra môi trường offline (phải báo ALL SMOKE TESTS PASSED!)
-python tests/test_smoke.py
+    subgraph P3["Người 3 — Mô-đun 2–3, Evaluation & Demo 2 Tab"]
+        M2["Mô-đun 2 (Stage 2): stage2_output.json\nHybrid BM25 + Dense -> Top-theta -> Recombine -> LLM Reranker\nChọn Top-1 D* (976 câu, HiT@1 = 53.07%)"]
+        M3["Mô-đun 3 (Stage 3): stage3_output (1).json & stage3_r_evaluate_output.json\nMở tài liệu gốc D* -> RECAP 5 bước + AST Calculator\n(976 câu, EM = 31.15%; 714/976 có formula_ans)"]
+        EV["Unified Evaluation ($0 API)\nChấm đồng nhất 975/976 câu khớp 1-1 + chấm no_calc từ direct_answer"]
+        UI["Demo Streamlit 2 Tab (app.py)\n• Tab 1: So sánh Standard RAG vs. MixRAG ($0 API, 975 câu)\n• Tab 2: Live Query trên .pkl local 33 MB + Groq Free"]
+        M2 --> M3 --> EV --> UI
+    end
+
+    RAW --> B1
+    RAW --> H1
+    H2 --> M2
+    B3 --> EV
 ```
 
 ---
 
-## 1. Kiến trúc Phân công & Luồng Bàn giao (3 Người)
+## 2. Phân Công & Bản Đồ File `CS313_Result` Theo Từng Thành Viên
 
 ```mermaid
 flowchart LR
-    P1["Người 1: Dataset & Baseline Owner<br/>• Audit DocLibRAG & tập kiểm thử chung<br/>• Chạy Traditional RAG & General RCL"]
-    P2["Người 2: Representation Owner (Mô-đun 1)<br/>• Audit src/preprocess/ & H-RCL<br/>• Build Dual Corpus (.pkl) chuẩn MixRAG"]
-    P3["Người 3: Pipeline, Eval & Demo Owner (Mô-đun 2–3)<br/>• Chạy MixRAG Full & 3 cấu hình Ablation<br/>• Tổng hợp bảng, Error Analysis & Demo Streamlit"]
+    N1["Người 1 — Baseline Owner\n• TAT-QA.zip & Documents-chunks (2).zip\n• embedding.zip\n• results_traditionalRAG.zip"]
+    N2["Người 2 — Mô-đun 1 Owner\n• HRCL_Corpus_Full.zip (DocLibRAG)\n• TATQA_Corpus_Full.zip (TAT-QA)\n• Vá parser HTML & Audit H-RCL"]
+    N3["Người 3 — Mô-đun 2–3 & Demo Owner\n• stage2_output.json (976 câu)\n• stage3_output (1).json (809 câu)\n• stage3_r_evaluate_output.json (976 câu)\n• Unified Eval & Demo 2 Tab app.py"]
 
-    P1 -->|"Chốt phạm vi test (40 câu / 100 docs)"| P2
-    P2 -->|"Bàn giao docrag_hrcl_emb.pkl & docrag_hrcl_bm25.pkl"| P3
-    P1 -->|"Bàn giao kết quả Naive RAG & General RCL"| P3
+    N1 -->|"Baseline predictions (976 + 1,663 câu)"| N3
+    N2 -->|"Dual Corpus H-RCL + BM25 (Full)"| N3
 ```
 
-> **Tập kiểm thử chuẩn chung của nhóm:** **40 câu hỏi đầu của `DocLibRAG/test_qa.json`** trên **100 tài liệu** lấy từ `DocLibRAG/Documents.json` (dùng `--qa_path DocLibRAG/test_qa.json --qa_limit 40 --limit 100` để tự động gom đủ 100% tài liệu gốc chứa đáp án + tài liệu nhiễu).  
-> *(Nếu muốn đánh giá mở rộng trên `DocLibRAG/scalability dataset/documents-280.json`, chỉ cần tăng `--limit 280`.)*
+### 👤 Người 1 — Dataset & Traditional RAG *(Baseline Owner)*
+**File sản phẩm sở hữu trong `CS313_Result/`:**
+1. `cs313-20261220T165452Z-1-001/cs313/Documents-chunks (2).zip` (`34.15 MB`) — `Documents_chunk_1..3.json`.
+2. `cs313-20261220T165452Z-1-001/cs313/TAT-QA.zip` (`3.30 MB`) — bộ dữ liệu tài chính chuẩn hóa (`Documents.json`, `train/dev/test_qa.json`, `answer_annotations.json`).
+3. `cs313-20261220T165452Z-1-001/cs313/embedding.zip` (`271.62 MB`) — embeddings phẳng `text-embedding-3-large` (3,072 chiều, `chunk_size=512`, `overlap=64`):
+   * `DocLibRAG`: `18,552` chunks corpus + `809` dev queries + `167` test queries (`976` câu).
+   * `TAT-QA`: `3,970` chunks corpus + `1,644` dev queries + `1,663` test queries.
+4. `cs313-20261220T165452Z-1-001/cs313/results_traditionalRAG.zip` (`3.35 MB`) — kết quả đầy đủ (`api_error = 0`) trên 3 LLM (`gpt-4.1`, `gpt-4.1-mini`, `qwen2.5-7b`) cho cả `DocLibRAG` (`976` câu) và `TAT-QA` (`1,663` câu).
 
----
-
-## 2. Nhiệm vụ & Lệnh chạy chi tiết từng Thành viên
-
-### 👤 Người 1 — Dataset Audit & Traditional RAG *(Baseline Owner)*
-
-**Công việc:**
-1. **Audit dữ liệu `DocLibRAG`:**
-   * Kiểm tra schema và thống kê số lượng thực tế của `Documents.json`, `train_qa.json`, `dev_qa.json`, `test_qa.json` và thư mục `scalability dataset/` (`documents-280.json`, `documents-1000.json`...).
-   * Xác minh 40 câu đầu của `test_qa.json` đều khớp `document_uid` trong `Documents.json` và phân loại nhóm câu hỏi (chỉ text / chỉ bảng / kết hợp text + bảng + tính toán).
-2. **Chạy 2 Baseline đối sánh trên CÙNG model Groq + Embedding với MixRAG:**
-   * **Baseline 1 — Traditional RAG (`corpus_type=6`, `--ablation naive`):** Phẳng hóa bảng HTML + văn bản thô, chỉ dùng Dense Retrieval (không BM25, không Reranker, không máy tính ngoài).
-   * **Baseline 2 — General RCL (`corpus_type=5`, `--ablation full`):** Tóm tắt hàng/cột phẳng (bỏ tiêu đề phân cấp cha) để chứng minh vai trò của H-RCL.
-
-**Lệnh chạy của Người 1:**
-```powershell
-# 0. Kiểm tra nhanh thống kê bộ dữ liệu DocLibRAG (lấy số liệu chính xác cho báo cáo)
-python -c "import json; [print(f, len(json.load(open(f, encoding='utf-8')))) for f in ['DocLibRAG/Documents.json','DocLibRAG/train_qa.json','DocLibRAG/dev_qa.json','DocLibRAG/test_qa.json']]"
-
-# 1. Baseline Traditional RAG (Naive Flat — nhanh, không tốn LLM lúc indexing)
-python src/preprocess/corpus_construction.py `
-  --doc_path DocLibRAG/Documents.json `
-  --qa_path DocLibRAG/test_qa.json --qa_limit 40 --limit 100 `
-  --corpus_type 6 `
-  --output_embedding_path src/Corpus/docrag_naive_emb.pkl `
-  --output_bm25_path src/Corpus/docrag_naive_bm25.pkl
-
-python src/main.py --limit 40 --ablation naive `
-  --embedding_corpus_path src/Corpus/docrag_naive_emb.pkl `
-  --bm25_corpus_path src/Corpus/docrag_naive_bm25.pkl `
-  --output_dir result/exp_baseline_naive/stage3_output.json
-
-# 2. Baseline General RCL (bỏ tầng phân cấp cha)
-python src/preprocess/corpus_construction.py `
-  --doc_path DocLibRAG/Documents.json `
-  --qa_path DocLibRAG/test_qa.json --qa_limit 40 --limit 100 `
-  --corpus_type 5 `
-  --output_embedding_path src/Corpus/docrag_general_emb.pkl `
-  --output_bm25_path src/Corpus/docrag_general_bm25.pkl
-
-python src/main.py --limit 40 --ablation full `
-  --embedding_corpus_path src/Corpus/docrag_general_emb.pkl `
-  --bm25_corpus_path src/Corpus/docrag_general_bm25.pkl `
-  --output_dir result/exp_general_rcl/stage3_output.json
-```
-
-**Sản phẩm bàn giao của Người 1:**
-* Báo cáo audit dữ liệu `DocLibRAG` (thống kê số lượng & phân loại 40 câu test).
-* 2 thư mục kết quả `result/exp_baseline_naive/` và `result/exp_general_rcl/` (gồm đầy đủ tài liệu truy xuất `stage1/stage2` và chấm điểm `stage3_evaluate_output.json`).
+**Nhiệm vụ trình bày & kiểm định của Người 1:**
+* Trình bày thống kê 2 bộ dữ liệu (`DocLibRAG` & `TAT-QA`) và quy trình xây dựng **Traditional RAG** (phẳng hóa bảng + fixed chunking `512/64` + Dense Retrieval).
+* Phân tích lý do Traditional RAG đạt Hit@1 thấp (`26.84%` trên DocLibRAG, `22.37%` trên TAT-QA) và EM rất thấp (`5.02%–7.38%` trên DocLibRAG).
 
 ---
 
 ### 👤 Người 2 — MixRAG: H-RCL & Dual Corpus Preprocessing *(Representation Owner — Mô-đun 1)*
+**File sản phẩm sở hữu trong `CS313_Result/`:**
+1. `cs313-20261220T165452Z-1-001/cs313/HRCL_Corpus_Full/HRCL_Corpus_Full.zip` (`1.56 GB`) — Dual Corpus đầy đủ **2,178/2,178 tài liệu `DocLibRAG`**:
+   * `full_embedding_corpus.pkl` (`5.44 GB` giải nén) — chứa văn bản Public + câu tóm tắt **H-RCL** kèm vector embedding.
+   * `full_bm25_corpus.pkl` (`69.3 MB` giải nén) — đúng chuẩn cột `['document_uid', 'content', 'label', 'tokenized_content']` khớp thẳng với `src/retriever/retriever.py`.
+2. `cs313-20261220T165452Z-1-002/cs313/HRCL_Corpus_Full/TATQA_Corpus_Full.zip` (`396.72 MB`) — Dual Corpus đầy đủ cho **`TAT-QA`** (`full_embedding_corpus.pkl` `672.7 MB` + `full_bm25_corpus.pkl` `680.7 MB`).
+3. **Code & Audit đã merge vào `main`:** Bản vá lỗi parser HTML thiếu thẻ đóng `</tr>` trong `src/preprocess/utils.py`, cơ chế checkpoint trong `src/preprocess/corpus_construction.py`, báo cáo `PERSON2_REPRESENTATION_AUDIT.md`, và cặp `.pkl` nhẹ 33 MB (`src/Corpus/docrag_hrcl_emb.pkl` + `docrag_hrcl_bm25.pkl`) phục vụ chế độ Live Query trên máy cá nhân.
 
-**Công việc:**
-1. **Phân tích & kiểm định mã nguồn `src/preprocess/`:**
-   * Đọc hiểu `utils.py` (`unmerge_html_table`, `build_path`, `split_and_filter_passages`, `table_row_column_summary`, `table_summary`) và `corpus_construction.py` (`corpus_type=4`).
-2. **Xây dựng Dual Corpus chuẩn MixRAG (`corpus_type=4`) trên đúng 40 câu / 100 tài liệu:**
-   * Sinh **`Public Corpus`** (tách câu, loại câu `< 5` từ) dùng chung cho cả 2 kho.
-   * Sinh **`Embedding Corpus`** (`docrag_hrcl_emb.pkl`) chứa câu **H-RCL** (bảo toàn đường dẫn phân cấp $P_l, P_t$).
-   * Sinh **`BM25 Corpus`** (`docrag_hrcl_bm25.pkl`) chỉ chứa **Table-Level Summary** (1 câu/bảng, bảo toàn trọng số IDF).
-3. **Kiểm định chất lượng biểu diễn (*Representation Audit*) & Bàn giao:**
-   * Kiểm tra 5–10 bảng HTML mẫu trước và sau biến đổi H-RCL để xác minh giữ đúng quan hệ hàng–cột và tiêu đề cha–con.
-   * Gửi 2 file `docrag_hrcl_emb.pkl` và `docrag_hrcl_bm25.pkl` cho Người 3 qua Google Drive nhóm.
-
-**Lệnh chạy của Người 2:**
-```powershell
-# 1. Build MixRAG Dual Corpus (H-RCL + Table-Level Summary + Public Sentences)
-python src/preprocess/corpus_construction.py `
-  --doc_path DocLibRAG/Documents.json `
-  --qa_path DocLibRAG/test_qa.json --qa_limit 40 --limit 100 `
-  --corpus_type 4 `
-  --output_embedding_path src/Corpus/docrag_hrcl_emb.pkl `
-  --output_bm25_path src/Corpus/docrag_hrcl_bm25.pkl
-
-# 2. Kiểm định nhanh nội dung 2 kho vừa tạo (chụp mẫu đưa vào báo cáo Mô-đun 1)
-python -c "import pandas as pd; e=pd.read_pickle('src/Corpus/docrag_hrcl_emb.pkl'); b=pd.read_pickle('src/Corpus/docrag_hrcl_bm25.pkl'); print('Embedding chunks:', len(e), '| BM25 chunks:', len(b)); print(e[e['label'].str.contains('H-RCL')][['document_uid','label','content']].head(5).to_string()); print(b[b['label'].str.contains('Summary')][['document_uid','label','content']].head(5).to_string())"
-```
-
-**Sản phẩm bàn giao của Người 2:**
-* 2 file Dual Corpus hoàn chỉnh: `src/Corpus/docrag_hrcl_emb.pkl` và `src/Corpus/docrag_hrcl_bm25.pkl`.
-* Báo cáo phân tích minh họa cách H-RCL chuyển đổi bảng HTML phân cấp trong `DocLibRAG`.
+**Nhiệm vụ trình bày & bàn giao của Người 2:**
+* Giải thích kiến trúc tách 3 kho logic (`Public Corpus` + `Embedding H-RCL` + `BM25 Table-Level Summary` bảo toàn IDF) đóng gói thành 2 file `.pkl`.
+* Minh họa trực quan cách H-RCL chuyển đổi bảng HTML phân cấp (giữ đường dẫn $P_l, P_t$) và sửa lỗi bảng thiếu `</tr>`.
 
 ---
 
-### 👤 Người 3 — MixRAG: Retrieval, RECAP Reasoning, Evaluation & Live Demo *(Pipeline & Experiment Owner — Mô-đun 2 & 3)*
+### 👤 Người 3 — MixRAG: Retrieval, RECAP Reasoning, Evaluation & Demo *(Pipeline & Experiment Owner — Mô-đun 2 & 3)*
+**File sản phẩm sở hữu trong `CS313_Result/`:**
+1. `CS313_Result/stage2_output.json` (`224 KB`, **976 câu** = `809 dev + 167 test`): Output Mô-đun 2 (**LLM Reranker** chọn Top-1 tài liệu đích $D^*$) $\rightarrow$ **HiT@1 = `518/976 (53.07%)`** *(dev: `373/809 = 46.11%`, test: `145/167 = 86.83%`)*.
+2. `CS313_Result/stage3_output (1).json` (`252 KB`, **809 câu `dev`**): Output trung gian Mô-đun 3 (**RECAP** `direct_answer`, `formula`, `formula_ans`, `predict_answer`).
+3. `CS313_Result/stage3_r_evaluate_output.json` (`328 KB`, **976 câu**): Output đầy đủ Mô-đun 3 + Chấm điểm `judge` $\rightarrow$ **EM = `304/976 (31.15%)`** *(dev: `258/809`, test: `45/167`; `714/976` câu sử dụng `formula_ans`)*.
 
-**Công việc:**
-1. **Kết nối Dual Corpus từ Người 2 & Chạy MixRAG Full + 3 cấu hình Ablation:**
-   * Vận hành `src/retriever/retriever.py`, `src/reranker/LLM_reranker.py`, `src/qa/QA_module.py` (`qa_RECAP.md` + AST `safe_eval`) qua `src/main.py`.
-   * Thu kết quả cho 4 cấu hình: **`full`**, **`no_bm25`**, **`no_rerank`**, **`no_calc`**.
-2. **Tổng hợp Đánh giá & Phân tích lỗi (*Evaluation & Error Analysis*):**
-   * Gom số liệu từ Người 1 (**Traditional RAG**, **General RCL**) và Người 3 (**MixRAG Full & 3 Ablations**) thành bảng so sánh 6 cấu hình (`Stage 1 Recall`, `HiT@1`, `EM`, `F1`), vẽ biểu đồ cột cho slide.
-   * Phân tích lỗi (*Error Analysis*): chỉ ra 3–5 câu Traditional RAG sai còn MixRAG đúng (sai hàng/cột, sai số học, thiếu thuyết minh) và các ca MixRAG còn sai.
-3. **Chủ trì Demo Live tiếng Anh trên Streamlit (`app.py`):**
-   * Nạp trực tiếp `docrag_hrcl_emb.pkl` & `docrag_hrcl_bm25.pkl` lên `app.py`.
-   * Demo trực tiếp trước giảng viên: chọn câu hỏi từ dropdown `DocLibRAG/test_qa.json` $\rightarrow$ trình diễn **HiT@1 ✅ / EM ✅ đối chiếu trực tiếp với Ground Truth**, xem bảng HTML phân cấp của $D^*$, xem 5 bước **RECAP** + **AST Calculator**, và bật/tắt trực tiếp công tắc **BM25 / Reranker / Calculator** ở sidebar!
+**Nhiệm vụ thực thi còn lại của Người 3 (100% tốn \$0 API):**
+1. **Chấm điểm đồng nhất & Ablation `no_calc` (\$0 API):**
+   * Chạy script offline chấm lại `975/976` câu khớp nhau giữa `results_traditionalRAG.zip` (Người 1) và `stage3_r_evaluate_output.json` (Người 3) bằng cùng 1 hàm `src/evaluate/evaluate.py`.
+   * Chấm trực tiếp biến thể **`MixRAG (không AST Calculator)`** từ cột `direct_answer` trong `stage3_r_evaluate_output.json`.
+2. **Phân tích lỗi (*Error Analysis*):**
+   * Trích 6–10 ca tiêu biểu từ `975` câu chung nơi `Traditional RAG` sai còn `MixRAG` đúng (do giữ cấu trúc H-RCL + Rerank chọn đúng $D^*$ + Calculator tính đúng), và phân tích các ca `MixRAG` vẫn sai (`10` câu `predict_answer` rỗng, lỗi làm tròn/đơn vị, hoặc Stage 2 chọn nhầm doc).
+3. **Xây dựng & trình diễn Demo 2 Tab trên Streamlit (`app.py`):**
+   * **Tab 1 (Chính — 100% từ `CS313_Result`, \$0 API, không bao giờ lỗi 429):**
+     * Dashboard tổng hợp chỉ số 976 câu (`Traditional RAG` vs. `MixRAG` vs. `MixRAG no_calc`).
+     * Bộ lọc & Soi song song 2 cột (*Side-by-Side*): Cột trái hiện kết quả `Standard RAG` (tài liệu Top-1 + câu trả lời + ✅/❌); Cột phải hiện kết quả `MixRAG` (tài liệu $D^*$ kèm **văn bản & bảng HTML gốc** từ `DocLibRAG/Documents.json` + `direct_answer` + `formula` + `formula_ans` + ✅/❌).
+   * **Tab 2 (Dự phòng Live Query):** Giữ nguyên chế độ hỏi đáp trực tiếp trên cặp `.pkl` 33 MB (`src/Corpus/docrag_hrcl_emb.pkl` + `docrag_hrcl_bm25.pkl`) + Groq Free Key khi giảng viên muốn thử câu hỏi mới hoặc bật/tắt công tắc Ablation.
 
-**Lệnh chạy của Người 3:**
+---
+
+## 3. Bảng Tổng Hợp Kết Quả Chính Thức (Từ `CS313_Result` — Quy Mô Full)
+
+### A. Trên `DocLibRAG` (2,178 tài liệu — `975` câu `dev+test` khớp 1-đối-1, chấm đồng nhất bằng `src/evaluate/evaluate.py`)
+
+| Hệ thống | Nguồn file (`CS313_Result`) | Phụ trách | HiT@1 (%) | HiT@5 (%) | EM (%) | F1 (%) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Traditional RAG (`qwen2.5-7b`)** | `results_traditionalRAG.zip` | Người 1 | `26.87%` | `45.64%` | `5.33%` | `5.38%` |
+| **Traditional RAG (`gpt-4.1`)** | `results_traditionalRAG.zip` | Người 1 | `26.87%` | `45.64%` | `7.90%` | `8.25%` |
+| **Traditional RAG (`gpt-4.1-mini`)** | `results_traditionalRAG.zip` | Người 1 | `26.87%` | `45.64%` | `8.21%` | `8.46%` |
+| **MixRAG — Tắt Calculator (`no_calc`)** | `stage3_r_evaluate_output.json` (`direct_answer`) | Người 3 | `53.13%` | — | `26.77%` | `26.81%` |
+| **MixRAG Đầy đủ (H-RCL + Rerank + RECAP + AST)** | `stage2_output.json` + `stage3_r_evaluate_output.json` | Người 2 & 3 | **`53.13%`** | — | **`31.08%`** | **`31.12%`** |
+
+*(Ghi chú: AST Calculator cứu đúng thêm **46 câu** (`+4.31%` EM); MixRAG thắng Traditional RAG `gpt-4.1-mini` trên **249 câu**. File báo cáo đầy đủ xuất tại `result/cs313_unified_summary.json` qua lệnh `python src/evaluate_cs313.py`.)*
+
+### B. Trên `TAT-QA` (Tập mở rộng — `1,663` câu `test`, đã có sẵn Dual Corpus H-RCL)
+
+| Hệ thống | Nguồn file (`CS313_Result`) | Phụ trách | HiT@1 (%) | HiT@5 (%) | EM (%) | Scale EM (%) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Traditional RAG (`qwen2.5-7b`)** | `results_traditionalRAG.zip` | Người 1 | `22.37%` | `41.43%` | `11.49%` | `8.72%` |
+| **Traditional RAG (`gpt-4.1-mini`)** | `results_traditionalRAG.zip` | Người 1 | `22.37%` | `41.43%` | `14.55%` | `11.97%` |
+| **Traditional RAG (`gpt-4.1`)** | `results_traditionalRAG.zip` | Người 1 | `22.37%` | `41.43%` | `15.69%` | `13.41%` |
+| **MixRAG H-RCL Corpus** | `TATQA_Corpus_Full.zip` | Người 2 | *(Đã build xong Dual Corpus)* | — | — | Sẵn sàng mở rộng nếu chạy thêm |
+
+---
+
+## 4. Lệnh Kiểm Tra & Chạy Nhanh Cho Nhóm (Tốn \$0 API)
+
 ```powershell
-# 1. MixRAG Đầy đủ (H-RCL + BM25 + LLM Reranker + RECAP + AST Calculator)
-python src/main.py --limit 40 --ablation full `
-  --embedding_corpus_path src/Corpus/docrag_hrcl_emb.pkl `
-  --bm25_corpus_path src/Corpus/docrag_hrcl_bm25.pkl `
-  --output_dir result/exp_mixrag_full/stage3_output.json
+cd d:\Slide_Data_Mining_Nhom7\QA_Chat_Bot\Mixture-of-RAG
 
-# 2. Ablation: Tắt BM25 (chỉ dùng Dense H-RCL)
-python src/main.py --limit 40 --ablation no_bm25 `
-  --embedding_corpus_path src/Corpus/docrag_hrcl_emb.pkl `
-  --bm25_corpus_path src/Corpus/docrag_hrcl_bm25.pkl `
-  --output_dir result/exp_no_bm25/stage3_output.json
+# 1. Chấm ngay MixRAG Full vs. MixRAG (no_calc) bằng evaluator chuẩn của repo ($0 API)
+python -c "import json, sys; sys.path.insert(0,'src'); from evaluate.evaluate import evaluation_prediction_result as ev; s3=json.load(open('CS313_Result/stage3_r_evaluate_output.json', encoding='utf-8')); g=[str(x['true_answer']) for x in s3]; print('MixRAG Full:', ev([str(x['predict_answer']) for x in s3], g)[:2]); print('MixRAG no_calc:', ev([str(x['direct_answer']) for x in s3], g)[:2])"
 
-# 3. Ablation: Tắt LLM Reranker
-python src/main.py --limit 40 --ablation no_rerank `
-  --embedding_corpus_path src/Corpus/docrag_hrcl_emb.pkl `
-  --bm25_corpus_path src/Corpus/docrag_hrcl_bm25.pkl `
-  --output_dir result/exp_no_rerank/stage3_output.json
+# 2. Kiểm tra môi trường offline (phải báo ALL SMOKE TESTS PASSED!)
+python tests/test_smoke.py
 
-# 4. Ablation: Tắt Máy tính ngoài AST Calculator
-python src/main.py --limit 40 --ablation no_calc `
-  --embedding_corpus_path src/Corpus/docrag_hrcl_emb.pkl `
-  --bm25_corpus_path src/Corpus/docrag_hrcl_bm25.pkl `
-  --output_dir result/exp_no_calc/stage3_output.json
-
-# 5. Khởi chạy Demo Live DocLibRAG trên Streamlit
+# 3. Chạy giao diện Demo Streamlit
 python -m streamlit run app.py
 ```
 
-**Sản phẩm bàn giao của Người 3:**
-* 4 thư mục kết quả (`result/exp_mixrag_full/`, `exp_no_bm25/`, `exp_no_rerank/`, `exp_no_calc/`).
-* Bảng tổng hợp 6 cấu hình, biểu đồ so sánh, báo cáo **Error Analysis** và màn trình diễn **Streamlit Live Demo**.
-
 ---
 
-## 3. Bảng Tổng Hợp Kết Quả Chung (DocLibRAG — 40 câu / 100 tài liệu)
-
-| Cấu hình thí nghiệm | Người chạy | Stage 1 Recall | HiT@1 (%) | EM (%) | F1 (%) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Traditional RAG** (`corpus_type=6`, `naive`) | Người 1 | ... | ... | ... | ... |
-| **General RCL** (`corpus_type=5`, `full`) | Người 1 | ... | ... | ... | ... |
-| **MixRAG — Bỏ BM25** (`no_bm25`) | Người 3 | ... | ... | ... | ... |
-| **MixRAG — Bỏ LLM Reranker** (`no_rerank`) | Người 3 | ... | ... | ... | ... |
-| **MixRAG — Bỏ AST Calculator** (`no_calc`) | Người 3 | ... | ... | ... | ... |
-| **MixRAG Đầy đủ (H-RCL Dual Corpus)** (`full`) | Người 3 | ... | ... | ... | ... |
-
----
-
-## 4. Lưu ý xử lý Rate Limit (429) trên Groq Free Tier
-* Nếu bước build 100 tài liệu chạm giới hạn token/phút (TPM) của `openai/gpt-oss-120b`, cả nhóm thống nhất đổi `LLM_MODEL=openai/gpt-oss-20b` trong `.env` (nhanh ~1000 tok/s) hoặc hạ nhẹ xuống `--qa_limit 25 --limit 60` (giữ đồng nhất cho cả 3 người).
+## 5. Checklist Lưu Ý Trước Khi Báo Cáo & Bảo Vệ
+1. **Kiểm tra nguồn gốc 3 file JSON rời (`stage2_output.json`, `stage3_output (1).json`, `stage3_r_evaluate_output.json`):** Đối chiếu lại với nhóm CS313 về tên model đã dùng (vì dữ liệu hiện khớp 100% với `result/MixRAG-result1/` trong repo gốc) và giải thích rõ tại sao `stage3_output (1).json` chỉ chứa `809` câu `dev` còn `stage3_r_evaluate_output.json` chứa đủ `976` câu `dev+test`.
+2. **Thống nhất hàm chấm điểm:** Khi đưa bảng so sánh Traditional RAG vs. MixRAG vào slide/báo cáo, chấm lại `predictions.jsonl` trong `results_traditionalRAG.zip` bằng cùng hàm `src/evaluate/evaluate.py` để loại trừ chênh lệch tiêu chí chấm (`answer_em` vs `judge`).
+3. **Không commit thư mục `CS313_Result/` lên GitHub:** Tổng dung lượng >2.2 GB (vượt giới hạn 100 MB/file của GitHub) — cần thêm `CS313_Result/` vào `.gitignore` và chia sẻ file nặng qua Google Drive nhóm.

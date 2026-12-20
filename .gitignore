@@ -20,6 +20,7 @@ src/Corpus/*.pkl
 src/intermidiate_output_file/
 src/ex_0115/
 result/exp_*/
+CS313_Result/
 
 # OS / IDE clutter
 .DS_Store

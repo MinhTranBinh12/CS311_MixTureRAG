@@ -147,6 +147,21 @@ def test_dual_corpus_and_end_to_end_chatbot(tmp_path=None):
             max_total_tokens=40,
         )
         assert len(filtered[0]["related_doc"][0]["related_doc_detail"]) == 1
+
+        # Verify Stage 3 checkpoint resume skips already-saved questions without calling LLM
+        ckpt_path = work_dir / "stage3_ckpt.json"
+        ckpt_path.write_text(
+            json.dumps([{"question": "q", "document_uid": "doc_jpm_2017", "direct_answer": "333", "formula_ans": 333, "formula": "1+1", "predict_answer": 333, "true_answer": 333}]),
+            encoding="utf-8",
+        )
+        qa_resume = QA_module(dev_doc_path=str(docs_path), dev_qa_path=str(qa_path), client=None)
+        resumed = qa_resume.run_QA([{"question": "q", "related_top1": ["doc_jpm_2017"]}], checkpoint_path=str(ckpt_path), resume=True)
+        assert len(resumed) == 1 and resumed[0]["predict_answer"] == 333
+
+        from evaluate_cs313 import _extract_trad_answer
+        assert _extract_trad_answer({"answer": ["116,426.7"], "scale": "million"}) == "116,426.7"
+        assert _extract_trad_answer({"answer": ["2,114", "2,093"]}) == "2,114, 2,093"
+        assert _extract_trad_answer(None) == ""
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()

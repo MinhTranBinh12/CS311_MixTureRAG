@@ -34,6 +34,7 @@ def parse_arguments():
     )
     parser.add_argument("--no_debug", action="store_true", help="Disable writing intermediate stage JSON files")
     parser.add_argument("--no_calculator", action="store_true", help="Disable external AST calculator")
+    parser.add_argument("--resume", action="store_true", help="Resume from saved stage2/stage3 checkpoints")
 
     args = parser.parse_args()
     cfg = dict(CONFIG)
@@ -55,6 +56,7 @@ def parse_arguments():
 
     cfg["debugger_mode"] = not args.no_debug
     cfg["use_calculator"] = not args.no_calculator
+    cfg["resume"] = args.resume
     cfg["limit"] = args.limit
     cfg["ablation"] = args.ablation
     cfg["prompt_file"] = args.prompt_file
@@ -93,72 +95,89 @@ def main():
     if config["limit"] > 0:
         qa_dataset = qa_dataset[: config["limit"]]
 
-    df_embedding_doc = load_corpus(config["embedding_corpus_path"])
-    df_bm25_doc = load_corpus(config["bm25_corpus_path"])
-
-    our_retriever = Retriever(
-        documents=documents,
-        df_embedding=df_embedding_doc,
-        df_bm25=df_bm25_doc,
-        client=client,
-        embedding_model=config["embedding_model"],
-        embedding_provider=config["embedding_provider"],
-    )
-
     total_question_num = len(qa_dataset)
-    stage1_matched = 0
-    output_list = []
+    qa_input = None
+    if config["resume"] and Path(stage_2_output_path).exists():
+        with open(stage_2_output_path, "r", encoding="utf-8") as f:
+            saved_stage2 = json.load(f)
+        saved_map = {row["question"]: row for row in saved_stage2 if "question" in row}
+        if all(entry.get("question", "") in saved_map for entry in qa_dataset):
+            qa_input = [saved_map[entry["question"]] for entry in qa_dataset]
+            hit1 = sum(
+                1 for idx, item in enumerate(qa_input) if qa_dataset[idx]["document_uid"] in item.get("related_top1", [])
+            )
+            print(f"[Resume] Loaded completed Stage 2 ({len(qa_input)}/{total_question_num}) from {stage_2_output_path}")
+            print(f"Top 1 Hit Rate: {hit1}/{total_question_num} = {hit1 / max(total_question_num, 1):.5f}")
 
-    for entry in tqdm(qa_dataset, desc=f"Stage 1 Retrieval ({config['ablation']})"):
-        question = entry.get("question", "")
-        document_id = entry.get("document_uid", "")
+    if qa_input is None:
+        df_embedding_doc = load_corpus(config["embedding_corpus_path"])
+        df_bm25_doc = load_corpus(config["bm25_corpus_path"])
 
-        related_uids, related_documents = our_retriever.retrieve_single(
-            question=question,
-            top_n_embedding=config["top_n_embedding"],
-            top_n_bm25=config["top_n_bm25"],
-            use_bm25=config["use_bm25"],
+        our_retriever = Retriever(
+            documents=documents,
+            df_embedding=df_embedding_doc,
+            df_bm25=df_bm25_doc,
+            client=client,
+            embedding_model=config["embedding_model"],
+            embedding_provider=config["embedding_provider"],
         )
 
-        output_list.append({"question": question, "related_doc": related_documents})
-        if document_id in related_uids:
-            stage1_matched += 1
+        stage1_matched = 0
+        output_list = []
 
-    print(f"Stage 1 Recall: {stage1_matched}/{total_question_num} = {stage1_matched / max(total_question_num, 1):.5f}")
+        for entry in tqdm(qa_dataset, desc=f"Stage 1 Retrieval ({config['ablation']})"):
+            question = entry.get("question", "")
+            document_id = entry.get("document_uid", "")
 
-    if config["debugger_mode"]:
-        save_json_file(output_list, stage_1_output_path)
+            related_uids, related_documents = our_retriever.retrieve_single(
+                question=question,
+                top_n_embedding=config["top_n_embedding"],
+                top_n_bm25=config["top_n_bm25"],
+                use_bm25=config["use_bm25"],
+            )
 
-    filter_doc_list = filter_chunks(output_list, max_total_tokens=config["max_rerank_tokens"])
-    if config["debugger_mode"]:
-        save_json_file(filter_doc_list, stage_1_filtered_path)
+            output_list.append({"question": question, "related_doc": related_documents})
+            if document_id in related_uids:
+                stage1_matched += 1
 
-    # Stage 2: LLM Reranking (or bypass for no_rerank / naive ablation)
-    if config["use_reranker"]:
-        rerank_stage = LLM_reranker(
-            filter_doc_list,
-            config["model_LLM_reranker"],
-            qa_dataset,
-            total_question_num,
-            client,
-        )
-        qa_input = rerank_stage.run_llm_rerank()
-        rerank_stage.hit_rate_evaluate(qa_input)
-    else:
-        qa_input = [
-            {
-                "question": item["question"],
-                "related_top1": [item["related_doc"][0]["document_uid"]] if item["related_doc"] else [],
-            }
-            for item in output_list
-        ]
-        hit1 = sum(
-            1 for idx, item in enumerate(qa_input) if qa_dataset[idx]["document_uid"] in item["related_top1"]
-        )
-        print(f"Top 1 Hit Rate (no rerank): {hit1}/{total_question_num} = {hit1 / max(total_question_num, 1):.5f}")
+        print(f"Stage 1 Recall: {stage1_matched}/{total_question_num} = {stage1_matched / max(total_question_num, 1):.5f}")
 
-    if config["debugger_mode"]:
-        save_json_file(qa_input, stage_2_output_path)
+        if config["debugger_mode"]:
+            save_json_file(output_list, stage_1_output_path)
+
+        filter_doc_list = filter_chunks(output_list, max_total_tokens=config["max_rerank_tokens"])
+        if config["debugger_mode"]:
+            save_json_file(filter_doc_list, stage_1_filtered_path)
+
+        # Stage 2: LLM Reranking (or bypass for no_rerank / naive ablation)
+        if config["use_reranker"]:
+            rerank_stage = LLM_reranker(
+                filter_doc_list,
+                config["model_LLM_reranker"],
+                qa_dataset,
+                total_question_num,
+                client,
+            )
+            qa_input = rerank_stage.run_llm_rerank(
+                checkpoint_path=stage_2_output_path if config["debugger_mode"] else None,
+                resume=config["resume"],
+            )
+            rerank_stage.hit_rate_evaluate(qa_input)
+        else:
+            qa_input = [
+                {
+                    "question": item["question"],
+                    "related_top1": [item["related_doc"][0]["document_uid"]] if item["related_doc"] else [],
+                }
+                for item in output_list
+            ]
+            hit1 = sum(
+                1 for idx, item in enumerate(qa_input) if qa_dataset[idx]["document_uid"] in item["related_top1"]
+            )
+            print(f"Top 1 Hit Rate (no rerank): {hit1}/{total_question_num} = {hit1 / max(total_question_num, 1):.5f}")
+
+        if config["debugger_mode"]:
+            save_json_file(qa_input, stage_2_output_path)
 
     # Stage 3: RECAP QA + Optional External Calculator
     qa_stage = QA_module(
@@ -169,7 +188,11 @@ def main():
         client=client,
         prompt_file=config["prompt_file"],
     )
-    stage3_output = qa_stage.run_QA(qa_input)
+    stage3_output = qa_stage.run_QA(
+        qa_input,
+        checkpoint_path=stage_3_output_path,
+        resume=config["resume"],
+    )
     save_json_file(stage3_output, stage_3_output_path)
 
     # Stage 4: Evaluation

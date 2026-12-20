@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+from tqdm import tqdm
 
 SRC_DIR = Path(__file__).resolve().parent.parent
 if str(SRC_DIR) not in sys.path:
@@ -104,8 +105,13 @@ class QA_module:
                     full_answer = (response.choices[0].message.content or "").strip()
                     break
                 except Exception as exc:
+                    err_low = str(exc).lower()
+                    if "tokens per day" in err_low or "requests per day" in err_low:
+                        raise RuntimeError(f"Daily quota reached during QA: {exc}") from exc
                     if attempt < retries - 1:
-                        time.sleep(delay)
+                        m_sec = re.search(r"try again in\s+([\d.]+)s", err_low)
+                        sleep_s = (float(m_sec.group(1)) + 1.5) if m_sec else delay
+                        time.sleep(min(sleep_s, 65.0))
                         delay = min(delay * 2, 30.0)
                     else:
                         raise RuntimeError(f"QA LLM call failed after {retries} attempts: {exc}")
@@ -213,13 +219,29 @@ class QA_module:
             qa_data = json.load(f)
         return documents, qa_data
 
-    def process_qa_input(self, qa_input, documents, qa_data, model_RECAP_qa):
+    def process_qa_input(
+        self,
+        qa_input,
+        documents,
+        qa_data,
+        model_RECAP_qa,
+        checkpoint_path: Optional[str] = None,
+        resume: bool = False,
+    ):
         doc_map = {doc["uid"]: doc for doc in documents}
         qa_map = {entry["question"]: entry for entry in qa_data}
-        results = []
+        done_map: Dict[str, Dict[str, Any]] = {}
+        if resume and checkpoint_path and Path(checkpoint_path).exists():
+            with open(checkpoint_path, "r", encoding="utf-8") as f:
+                for row in json.load(f):
+                    done_map[row["question"]] = row
 
-        for item in qa_input:
+        results = []
+        for item in tqdm(qa_input, desc="Stage 3: RECAP QA"):
             question = item["question"]
+            if question in done_map:
+                results.append(done_map[question])
+                continue
             related_uid = item["related_top1"][0] if item.get("related_top1") else ""
             matching_qa = qa_map.get(question)
             if matching_qa is None:
@@ -236,8 +258,19 @@ class QA_module:
                 "predict_answer": res["final_answer"],
                 "true_answer": matching_qa["answer"],
             })
+            if checkpoint_path:
+                Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
+                with open(checkpoint_path, "w", encoding="utf-8") as f:
+                    json.dump(results, f, indent=4, ensure_ascii=False)
         return results
 
-    def run_QA(self, qa_input):
+    def run_QA(self, qa_input, checkpoint_path: Optional[str] = None, resume: bool = False):
         documents, qa_data = self.load_documents_and_qa()
-        return self.process_qa_input(qa_input, documents, qa_data, self.model_RECAP_qa)
+        return self.process_qa_input(
+            qa_input,
+            documents,
+            qa_data,
+            self.model_RECAP_qa,
+            checkpoint_path=checkpoint_path,
+            resume=resume,
+        )
