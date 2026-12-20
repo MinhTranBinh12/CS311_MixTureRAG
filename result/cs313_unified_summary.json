@@ -1,0 +1,317 @@
+{
+  "aligned_count": 975,
+  "summary_doclibrag": [
+    {
+      "system": "Traditional RAG (qwen2.5-7b)",
+      "questions": 975,
+      "hit1_pct": 26.87,
+      "hit5_pct": 45.64,
+      "em_pct": 5.33,
+      "f1_pct": 5.38
+    },
+    {
+      "system": "Traditional RAG (gpt-4.1-mini)",
+      "questions": 975,
+      "hit1_pct": 26.87,
+      "hit5_pct": 45.64,
+      "em_pct": 8.21,
+      "f1_pct": 8.46
+    },
+    {
+      "system": "Traditional RAG (gpt-4.1)",
+      "questions": 975,
+      "hit1_pct": 26.87,
+      "hit5_pct": 45.64,
+      "em_pct": 7.9,
+      "f1_pct": 8.25
+    },
+    {
+      "system": "MixRAG - No Calculator (direct_answer)",
+      "questions": 975,
+      "hit1_pct": 53.13,
+      "hit5_pct": null,
+      "em_pct": 26.77,
+      "f1_pct": 26.81
+    },
+    {
+      "system": "MixRAG Full (H-RCL + Rerank + RECAP + AST)",
+      "questions": 975,
+      "hit1_pct": 53.13,
+      "hit5_pct": null,
+      "em_pct": 31.08,
+      "f1_pct": 31.12
+    }
+  ],
+  "summary_tatqa": [
+    {
+      "system": "Traditional RAG (qwen2.5-7b)",
+      "questions": 1663,
+      "hit1": 22.37,
+      "hit5": 41.43,
+      "em": 11.49,
+      "scale_em": 8.72
+    },
+    {
+      "system": "Traditional RAG (gpt-4.1-mini)",
+      "questions": 1663,
+      "hit1": 22.37,
+      "hit5": 41.43,
+      "em": 14.55,
+      "scale_em": 11.97
+    },
+    {
+      "system": "Traditional RAG (gpt-4.1)",
+      "questions": 1663,
+      "hit1": 22.37,
+      "hit5": 41.43,
+      "em": 15.69,
+      "scale_em": 13.41
+    }
+  ],
+  "mixrag_wins_over_gpt41mini_count": 249,
+  "calculator_rescued_count": 46,
+  "sample_mixrag_wins": [
+    {
+      "question": "What was the total amount of Amount in 2007 for Financial Services Businesses ? (in million)",
+      "split": "dev",
+      "gold_answer": "8228",
+      "trad_gpt41mini": "19693",
+      "mixrag_pred": "8228",
+      "mixrag_formula": "None",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "Does the average value of Power purchase agreements in Entergy Arkansas greater than that in Entergy Louisiana?",
+      "split": "dev",
+      "gold_answer": "yes",
+      "trad_gpt41mini": "No",
+      "mixrag_pred": "yes",
+      "mixrag_formula": "None",
+      "mixrag_hit1": false
+    },
+    {
+      "question": "What was the total amount of Allowance greater than 270 in 2018? (in million)",
+      "split": "dev",
+      "gold_answer": "1918.0",
+      "trad_gpt41mini": "",
+      "mixrag_pred": "1918",
+      "mixrag_formula": "1350 + 271 + 297",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "What is the sum of Aircraft on Firm Order in 2009?",
+      "split": "dev",
+      "gold_answer": "32.0",
+      "trad_gpt41mini": "",
+      "mixrag_pred": "32",
+      "mixrag_formula": "5 + 11 + 6 + 10",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "what was the change in advertising costs from 2001 to 2002?",
+      "split": "dev",
+      "gold_answer": "210000.0",
+      "trad_gpt41mini": "8618",
+      "mixrag_pred": "210000",
+      "mixrag_formula": "267000 - 57000",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "What is the proportion of Asset Management to the total Mortgage and other loans receivable, net of allowance in 2006?",
+      "split": "dev",
+      "gold_answer": "0.17186",
+      "trad_gpt41mini": "23%",
+      "mixrag_pred": "0.17186",
+      "mixrag_formula": "4884 / 28418",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "What do all collateralized financings sum up in 2018 , excluding Repurchase agreements and Securities loaned? (in million)",
+      "split": "dev",
+      "gold_answer": "21433",
+      "trad_gpt41mini": "155611",
+      "mixrag_pred": "21433",
+      "mixrag_formula": "111964 - (78723 + 11808)",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "what was the average operating leases 2014rental expense for operating leases from 2009 to 2011",
+      "split": "dev",
+      "gold_answer": "45.33333",
+      "trad_gpt41mini": "755",
+      "mixrag_pred": "45.33333",
+      "mixrag_formula": "(48 + 44 + 44) / 3",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "What will Total trading account assets be like in 2011 if it continues to grow at the same rate as it did in 2010? (in million)",
+      "split": "dev",
+      "gold_answer": "207988.75032",
+      "trad_gpt41mini": "378",
+      "mixrag_pred": "207988.75032",
+      "mixrag_formula": "194671 * (1 + ((194671 - 182206) / 182206))",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "Does TRICARE subtotal keeps increasing each year between 2003 and 2004 ?",
+      "split": "dev",
+      "gold_answer": "yes",
+      "trad_gpt41mini": "The document only provides TRICARE subtotal receivables for 2003 and 2002, with values of $354,636 thousand and $295,783 thousand respectively. It does not provide data for 2004 to determine if the subtotal keeps increasing each year between 2003 and 2004.",
+      "mixrag_pred": "yes",
+      "mixrag_formula": "None",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "what's the total amount of Loss expenses Casualty of 2008 Gross, and Case reserves of 2009 Gross ?",
+      "split": "dev",
+      "gold_answer": "21178.0",
+      "trad_gpt41mini": "3,871, 9,506",
+      "mixrag_pred": "21178",
+      "mixrag_formula": "3871 + 17307",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "What's the sum of the Unit redemptions in the years where Mortgages Payable for Carrying Amounts is positive?",
+      "split": "dev",
+      "gold_answer": "-69999.0",
+      "trad_gpt41mini": "46.3",
+      "mixrag_pred": "-69999",
+      "mixrag_formula": "(-14889) + (-55110)",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "by what percentage did the aeco natural gas sales index decline from 2011 to 2013?",
+      "split": "dev",
+      "gold_answer": "-0.16304",
+      "trad_gpt41mini": "N/A",
+      "mixrag_pred": "0.16304",
+      "mixrag_formula": "(3.68 - 3.08) / 3.68",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "what's the total amount of No surrender charge of 2010 Individual Fixed Annuities, Change in cash of 2008, and Total reserves of 2010 Individual Variable Annuities ?",
+      "split": "dev",
+      "gold_answer": "45945.0",
+      "trad_gpt41mini": "14006, 6358, 25581",
+      "mixrag_pred": "45945",
+      "mixrag_formula": "14006 + 6358 + 25581",
+      "mixrag_hit1": true
+    },
+    {
+      "question": "what was the percent of the decline in the gross unrecognized tax benefits from 2009 to 2010",
+      "split": "dev",
+      "gold_answer": "-0.0801",
+      "trad_gpt41mini": "",
+      "mixrag_pred": "0.0801",
+      "mixrag_formula": "(242.2 - 222.8) / 242.2",
+      "mixrag_hit1": true
+    }
+  ],
+  "sample_calculator_rescued": [
+    {
+      "question": "What is the proportion of Asset Management to the total Mortgage and other loans receivable, net of allowance in 2006?",
+      "gold_answer": "0.17186",
+      "direct_answer": "0.17182",
+      "formula": "4884 / 28418",
+      "formula_ans": 0.17186
+    },
+    {
+      "question": "What will Total trading account assets be like in 2011 if it continues to grow at the same rate as it did in 2010? (in million)",
+      "gold_answer": "207988.75032",
+      "direct_answer": "207997.44511",
+      "formula": "194671 * (1 + ((194671 - 182206) / 182206))",
+      "formula_ans": 207988.75032
+    },
+    {
+      "question": "what was the percent of the decline in the gross unrecognized tax benefits from 2009 to 2010",
+      "gold_answer": "-0.0801",
+      "direct_answer": "0.08011",
+      "formula": "(242.2 - 222.8) / 242.2",
+      "formula_ans": 0.0801
+    },
+    {
+      "question": "what is the percentage change in rent expense for operating leases from 2001 to 2002?",
+      "gold_answer": "0.14286",
+      "direct_answer": "0.142857",
+      "formula": "(16 - 14) / 14",
+      "formula_ans": 0.14286
+    },
+    {
+      "question": "what is the growth rate in earnings for non-utility nuclear in 2004 compare to 2003?",
+      "gold_answer": "-0.18551",
+      "direct_answer": "-0.18556",
+      "formula": "(245 - 300.8) / 300.8",
+      "formula_ans": -0.18551
+    },
+    {
+      "question": "What is the ratio of Commercial – domestic to the total in 2009?",
+      "gold_answer": "0.48153",
+      "direct_answer": "0.48159",
+      "formula": "28259 / 58686",
+      "formula_ans": 0.48153
+    },
+    {
+      "question": "What is the average amount of Paid losses of At December 31, 2016, and Vested of Years Ended December 31, 2016 Shares ?",
+      "gold_answer": "105588.0",
+      "direct_answer": "105088",
+      "formula": "(65342 + 145834) / 2",
+      "formula_ans": 105588.0
+    },
+    {
+      "question": "What was the average value of Employee Compensation and Benefits, Communications and Information Processing, Occupancy and Equipment in 2006?",
+      "gold_answer": "2557.0",
+      "direct_answer": "2257",
+      "formula": "(6135 + 907 + 629) / 3",
+      "formula_ans": 2557.0
+    },
+    {
+      "question": "the specific reserves in the alll as of december 31 , 2012 were what percent of the tdr portfolio?",
+      "gold_answer": "0.20532",
+      "direct_answer": "0.20522",
+      "formula": "587 / 2859",
+      "formula_ans": 0.20532
+    },
+    {
+      "question": "As As the chart 3 shows,what's the growth rate of the value of Total revenues for Regulated Natural Gas in 2008?",
+      "gold_answer": "0.15099",
+      "direct_answer": "0.15097",
+      "formula": "(2449781 - 2128412) / 2128412",
+      "formula_ans": 0.15099
+    },
+    {
+      "question": "What's the average of US SBU in 2014, 2013, and 2012? (in million)",
+      "gold_answer": "3730.66667",
+      "direct_answer": "3730.67",
+      "formula": "(3826 + 3630 + 3736) / 3",
+      "formula_ans": 3730.66667
+    },
+    {
+      "question": "In the year with largest amount of Gas purchased for resale, what's the increasing rate of Operating revenues?",
+      "gold_answer": "0.26061",
+      "direct_answer": "0.26060",
+      "formula": "(1901 - 1508) / 1508",
+      "formula_ans": 0.26061
+    },
+    {
+      "question": "what percentage where north american consumer packaging net sales of total consumer packaging sales in 2012?",
+      "gold_answer": "0.63091",
+      "direct_answer": "0.63123",
+      "formula": "2000 / 3170",
+      "formula_ans": 0.63091
+    },
+    {
+      "question": "what was the percentage change in weighted average shares outstanding for diluted net earnings per share from 2006 to 2007?",
+      "gold_answer": "-0.03219",
+      "direct_answer": "-0.03220",
+      "formula": "(237.5 - 245.4) / 245.4",
+      "formula_ans": -0.03219
+    },
+    {
+      "question": "What's the total amount of active, iSharesETFs and Non-ETF index in 2016 in equity (in million)",
+      "gold_answer": "2657176.0",
+      "direct_answer": "2656176",
+      "formula": "275033 + 951252 + 1430891",
+      "formula_ans": 2657176
+    }
+  ]
+}
