@@ -29,19 +29,30 @@ class Retriever:
         client=None,
         embedding_model: Optional[str] = None,
         embedding_provider: Optional[str] = None,
+        precomputed_query_embeddings: Optional[Dict[str, np.ndarray]] = None,
     ):
         """Initialize Retriever with documents, dense embeddings (pandas+numpy), and BM25 index."""
         self.documents = documents
         self.df_embedding = df_embedding.reset_index(drop=True)
+        # Drop redundant vector column from BM25 dataframe (e.g., TATQA full_bm25_corpus.pkl) to save RAM
+        if "ada_v2" in df_bm25.columns:
+            df_bm25 = df_bm25.drop(columns=["ada_v2"])
         self.df_bm25 = df_bm25.reset_index(drop=True)
         self.uid_mapping_doc = {doc["uid"]: doc for doc in documents}
         self.client = client
         self.embedding_model = embedding_model or CONFIG.get("embedding_model")
         self.embedding_provider = embedding_provider or CONFIG.get("embedding_provider")
+        self.precomputed_query_embeddings = precomputed_query_embeddings or {}
 
         # Pre-stack normalized embedding matrix for fast vectorized cosine similarity
         # shortcut: in-memory numpy matrix scan (~2k docs), upgrade to FAISS/Chroma when >50k chunks
-        if not self.df_embedding.empty and "ada_v2" in self.df_embedding.columns:
+        vec_path = self.df_embedding.attrs.get("emb_matrix_path") if not self.df_embedding.empty else None
+        if vec_path and Path(vec_path).exists():
+            mat = np.load(vec_path).astype(np.float32, copy=False)
+            norms = np.linalg.norm(mat, axis=1, keepdims=True)
+            norms[norms == 0.0] = 1.0
+            self._emb_matrix = mat / norms
+        elif not self.df_embedding.empty and "ada_v2" in self.df_embedding.columns:
             mat = np.vstack([np.asarray(v, dtype=np.float32) for v in self.df_embedding["ada_v2"].tolist()])
             norms = np.linalg.norm(mat, axis=1, keepdims=True)
             norms[norms == 0.0] = 1.0
@@ -102,15 +113,18 @@ class Retriever:
             empty = pd.DataFrame(columns=["document_uid", "content", "similarities"])
             return empty, empty
 
-        query_emb = np.asarray(
-            get_embedding(
-                query,
-                client=self.client,
-                model=self.embedding_model,
-                provider=self.embedding_provider,
-            ),
-            dtype=np.float32,
-        )
+        if query in self.precomputed_query_embeddings:
+            query_emb = np.asarray(self.precomputed_query_embeddings[query], dtype=np.float32)
+        else:
+            query_emb = np.asarray(
+                get_embedding(
+                    query,
+                    client=self.client,
+                    model=self.embedding_model,
+                    provider=self.embedding_provider,
+                ),
+                dtype=np.float32,
+            )
         q_norm = float(np.linalg.norm(query_emb))
         if q_norm > 0.0:
             query_emb = query_emb / q_norm

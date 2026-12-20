@@ -26,7 +26,9 @@ def _extract_trad_answer(pred: Any) -> str:
 
 
 def find_cs313_files(cs313_dir: Path = DEFAULT_CS313_DIR) -> Dict[str, Optional[Path]]:
-    """Locate the CS313_Result artifacts cleanly regardless of timestamped Drive folder names."""
+    """Locate the CS313_Result artifacts cleanly (supports both extracted folders and .zip archives)."""
+    trad_dir = next((p for p in cs313_dir.rglob("results_traditionalRAG") if p.is_dir()), None) if cs313_dir.exists() else None
+    trad_zip = next(cs313_dir.rglob("results_traditionalRAG.zip"), None) if cs313_dir.exists() else None
     return {
         "stage2": cs313_dir / "stage2_output.json" if (cs313_dir / "stage2_output.json").exists() else None,
         "stage3_eval": (
@@ -34,7 +36,7 @@ def find_cs313_files(cs313_dir: Path = DEFAULT_CS313_DIR) -> Dict[str, Optional[
             if (cs313_dir / "stage3_r_evaluate_output.json").exists()
             else None
         ),
-        "trad_zip": next(cs313_dir.rglob("results_traditionalRAG.zip"), None) if cs313_dir.exists() else None,
+        "trad_source": trad_dir or trad_zip,
     }
 
 
@@ -61,7 +63,7 @@ def load_cs313_comparison(
 ) -> Dict[str, Any]:
     """Load and unify DocLibRAG results from CS313_Result using the repo's shared EM/F1 evaluator."""
     paths = find_cs313_files(cs313_dir)
-    if not paths["stage2"] or not paths["stage3_eval"] or not paths["trad_zip"]:
+    if not paths["stage2"] or not paths["stage3_eval"] or not paths["trad_source"]:
         missing = [k for k, v in paths.items() if v is None]
         raise FileNotFoundError(f"Missing required CS313_Result artifacts: {missing} in {cs313_dir}")
 
@@ -74,21 +76,18 @@ def load_cs313_comparison(
 
     trad_by_model: Dict[str, Dict[str, Dict[str, Any]]] = {}
     tatqa_summary: List[Dict[str, Any]] = []
-    with zipfile.ZipFile(paths["trad_zip"], "r") as zf:
+    trad_src = paths["trad_source"]
+    if trad_src.is_dir():
         for model in TRAD_MODELS:
-            pred_member = f"results_traditionalRAG/DocLibRAG/{model}/predictions.jsonl"
-            if pred_member in zf.namelist():
-                rows: Dict[str, Dict[str, Any]] = {}
-                for line in zf.read(pred_member).decode("utf-8").splitlines():
-                    if not line.strip():
-                        continue
-                    rec = json.loads(line)
-                    rows[rec["question"]] = rec
-                trad_by_model[model] = rows
-
-            tatqa_metric = f"results_traditionalRAG/TAT-QA/{model}/metric.json"
-            if tatqa_metric in zf.namelist():
-                m = json.loads(zf.read(tatqa_metric).decode("utf-8"))
+            pred_path = trad_src / "DocLibRAG" / model / "predictions.jsonl"
+            if pred_path.exists():
+                trad_by_model[model] = {
+                    rec["question"]: rec
+                    for rec in (json.loads(ln) for ln in pred_path.read_text(encoding="utf-8").splitlines() if ln.strip())
+                }
+            tatqa_metric = trad_src / "TAT-QA" / model / "metric.json"
+            if tatqa_metric.exists():
+                m = json.loads(tatqa_metric.read_text(encoding="utf-8"))
                 tatqa_summary.append({
                     "system": f"Traditional RAG ({model})",
                     "questions": m.get("questions", 0),
@@ -97,6 +96,30 @@ def load_cs313_comparison(
                     "em": round(m.get("answer_em", 0.0) * 100, 2),
                     "scale_em": round(m.get("answer_and_scale_em", 0.0) * 100, 2),
                 })
+    else:
+        with zipfile.ZipFile(trad_src, "r") as zf:
+            for model in TRAD_MODELS:
+                pred_member = f"results_traditionalRAG/DocLibRAG/{model}/predictions.jsonl"
+                if pred_member in zf.namelist():
+                    rows: Dict[str, Dict[str, Any]] = {}
+                    for line in zf.read(pred_member).decode("utf-8").splitlines():
+                        if not line.strip():
+                            continue
+                        rec = json.loads(line)
+                        rows[rec["question"]] = rec
+                    trad_by_model[model] = rows
+
+                tatqa_metric = f"results_traditionalRAG/TAT-QA/{model}/metric.json"
+                if tatqa_metric in zf.namelist():
+                    m = json.loads(zf.read(tatqa_metric).decode("utf-8"))
+                    tatqa_summary.append({
+                        "system": f"Traditional RAG ({model})",
+                        "questions": m.get("questions", 0),
+                        "hit1": round(m.get("hit@1", 0.0) * 100, 2),
+                        "hit5": round(m.get("hit@5", 0.0) * 100, 2),
+                        "em": round(m.get("answer_em", 0.0) * 100, 2),
+                        "scale_em": round(m.get("answer_and_scale_em", 0.0) * 100, 2),
+                    })
 
     # Align questions present in MixRAG + all loaded Traditional RAG models
     aligned_records: List[Dict[str, Any]] = []

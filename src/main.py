@@ -9,7 +9,14 @@ from evaluate import evaluation_prediction_result
 from qa import QA_module
 from reranker import LLM_reranker
 from retriever import Retriever
-from utils import filter as filter_chunks, get_llm_client, load_corpus, load_data, save_json_file
+from utils import (
+    filter as filter_chunks,
+    get_llm_client,
+    load_corpus,
+    load_data,
+    load_precomputed_query_embeddings,
+    save_json_file,
+)
 
 
 def parse_arguments():
@@ -19,6 +26,12 @@ def parse_arguments():
     parser.add_argument("--output_dir", type=str, help="Output file path for stage 3 predictions")
     parser.add_argument("--embedding_corpus_path", type=str, help="Path to embedding_corpus.pkl")
     parser.add_argument("--bm25_corpus_path", type=str, help="Path to bm25_corpus.pkl")
+    parser.add_argument(
+        "--query_embedding_dir",
+        type=str,
+        default=None,
+        help="Optional folder with precomputed queries.jsonl + *_query_embeddings.npy (e.g., CS313_Result/.../embedding/TAT-QA)",
+    )
     parser.add_argument("--top_n_embedding", type=int, help="Top-N documents from dense embedding retrieval")
     parser.add_argument("--top_n_bm25", type=int, help="Top-N documents from BM25 retrieval")
     parser.add_argument("--model_RECAP_qa", type=str, help="LLM model for RECAP QA")
@@ -57,6 +70,7 @@ def parse_arguments():
     cfg["debugger_mode"] = not args.no_debug
     cfg["use_calculator"] = not args.no_calculator
     cfg["resume"] = args.resume
+    cfg["query_embedding_dir"] = args.query_embedding_dir
     cfg["limit"] = args.limit
     cfg["ablation"] = args.ablation
     cfg["prompt_file"] = args.prompt_file
@@ -112,6 +126,13 @@ def main():
     if qa_input is None:
         df_embedding_doc = load_corpus(config["embedding_corpus_path"])
         df_bm25_doc = load_corpus(config["bm25_corpus_path"])
+        precomp_q = (
+            load_precomputed_query_embeddings(config["query_embedding_dir"])
+            if config.get("query_embedding_dir")
+            else None
+        )
+        if precomp_q is not None:
+            print(f"[Precomputed Queries] Loaded {len(precomp_q):,} query embeddings from {config['query_embedding_dir']}")
 
         our_retriever = Retriever(
             documents=documents,
@@ -120,6 +141,7 @@ def main():
             client=client,
             embedding_model=config["embedding_model"],
             embedding_provider=config["embedding_provider"],
+            precomputed_query_embeddings=precomp_q,
         )
 
         stage1_matched = 0

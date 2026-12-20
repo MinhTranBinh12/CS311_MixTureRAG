@@ -162,6 +162,29 @@ def test_dual_corpus_and_end_to_end_chatbot(tmp_path=None):
         assert _extract_trad_answer({"answer": ["116,426.7"], "scale": "million"}) == "116,426.7"
         assert _extract_trad_answer({"answer": ["2,114", "2,093"]}) == "2,114, 2,093"
         assert _extract_trad_answer(None) == ""
+
+        # Verify companion .npy embedding loading in load_corpus + Retriever
+        import numpy as np
+        import pandas as pd
+        from retriever.retriever import Retriever
+        from utils import load_corpus
+
+        npy_emb_pkl = work_dir / "compact_emb.pkl"
+        npy_emb_vec = work_dir / "compact_emb_vectors.npy"
+        pd.DataFrame([{"document_uid": "doc_jpm_2017", "content": "Basel III 2017", "label": "Table 0"}]).to_pickle(npy_emb_pkl)
+        np.save(npy_emb_vec, np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32))
+        df_loaded = load_corpus(str(npy_emb_pkl))
+        assert df_loaded.attrs.get("emb_matrix_path") == str(npy_emb_vec)
+        from utils import load_precomputed_query_embeddings
+        qdir = work_dir / "qemb" / "test-questions"
+        qdir.mkdir(parents=True)
+        (qdir / "queries.jsonl").write_text(json.dumps({"question_uid": "q1", "row_index": 0, "text": "Basel III?"}) + "\n", encoding="utf-8")
+        np.save(qdir / "test_query_embeddings.npy", np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32))
+        qmap = load_precomputed_query_embeddings(str(work_dir / "qemb"))
+        ret = Retriever(SAMPLE_DOCS, df_loaded, df_bm25, client=None, precomputed_query_embeddings=qmap)
+        assert ret._emb_matrix.shape == (1, 4)
+        uids, _ = ret.retrieve_single("Basel III?", top_n_embedding=1, top_n_bm25=1, use_bm25=False)
+        assert uids == ["doc_jpm_2017"]
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()

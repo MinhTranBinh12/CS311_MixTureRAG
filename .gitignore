@@ -17,6 +17,8 @@ app.py
 
 # Generated corpora & intermediate experiment outputs
 src/Corpus/*.pkl
+src/Corpus/*.npy
+src/Corpus/*.txt
 src/intermidiate_output_file/
 src/ex_0115/
 result/exp_*/

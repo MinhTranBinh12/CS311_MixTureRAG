@@ -181,7 +181,34 @@ def load_data(document_path: str, qa_path: Optional[str] = None):
 
 
 def load_corpus(corpus_path: str) -> pd.DataFrame:
-    return pd.read_pickle(corpus_path)
+    df = pd.read_pickle(corpus_path)
+    p = Path(corpus_path)
+    vec_path = p.with_name(f"{p.stem}_vectors.npy")
+    if vec_path.exists():
+        df.attrs["emb_matrix_path"] = str(vec_path)
+    return df
+
+
+def load_precomputed_query_embeddings(query_emb_dir: str) -> Dict[str, np.ndarray]:
+    """Load precomputed query vectors (queries.jsonl + *_query_embeddings.npy) from extracted CS313_Result."""
+    root = Path(query_emb_dir)
+    if not root.exists():
+        raise FileNotFoundError(f"Query embedding directory not found: {root}")
+    mapping: Dict[str, np.ndarray] = {}
+    for qfile in sorted(root.rglob("queries.jsonl")):
+        npy_files = sorted(qfile.parent.glob("*_query_embeddings.npy"))
+        if not npy_files:
+            continue
+        mat = np.load(npy_files[0])
+        for line in qfile.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            idx = int(rec["row_index"])
+            text = rec.get("text", "")
+            if text and 0 <= idx < len(mat):
+                mapping[text] = np.asarray(mat[idx], dtype=np.float32)
+    return mapping
 
 
 def filter(
