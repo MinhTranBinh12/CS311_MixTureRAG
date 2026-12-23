@@ -185,6 +185,10 @@ def test_dual_corpus_and_end_to_end_chatbot(tmp_path=None):
         assert ret._emb_matrix.shape == (1, 4)
         uids, _ = ret.retrieve_single("Basel III?", top_n_embedding=1, top_n_bm25=1, use_bm25=False)
         assert uids == ["doc_jpm_2017"]
+        # Release Windows mmap file handle before TemporaryDirectory cleanup
+        if hasattr(ret._emb_matrix, "_mmap") and ret._emb_matrix._mmap is not None:
+            ret._emb_matrix._mmap.close()
+        del ret
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()

@@ -75,7 +75,6 @@ def load_cs313_comparison(
     s3_map = {x["question"]: x for x in s3_list if "question" in x}
 
     trad_by_model: Dict[str, Dict[str, Dict[str, Any]]] = {}
-    tatqa_summary: List[Dict[str, Any]] = []
     trad_src = paths["trad_source"]
     if trad_src.is_dir():
         for model in TRAD_MODELS:
@@ -85,17 +84,6 @@ def load_cs313_comparison(
                     rec["question"]: rec
                     for rec in (json.loads(ln) for ln in pred_path.read_text(encoding="utf-8").splitlines() if ln.strip())
                 }
-            tatqa_metric = trad_src / "TAT-QA" / model / "metric.json"
-            if tatqa_metric.exists():
-                m = json.loads(tatqa_metric.read_text(encoding="utf-8"))
-                tatqa_summary.append({
-                    "system": f"Traditional RAG ({model})",
-                    "questions": m.get("questions", 0),
-                    "hit1": round(m.get("hit@1", 0.0) * 100, 2),
-                    "hit5": round(m.get("hit@5", 0.0) * 100, 2),
-                    "em": round(m.get("answer_em", 0.0) * 100, 2),
-                    "scale_em": round(m.get("answer_and_scale_em", 0.0) * 100, 2),
-                })
     else:
         with zipfile.ZipFile(trad_src, "r") as zf:
             for model in TRAD_MODELS:
@@ -108,18 +96,6 @@ def load_cs313_comparison(
                         rec = json.loads(line)
                         rows[rec["question"]] = rec
                     trad_by_model[model] = rows
-
-                tatqa_metric = f"results_traditionalRAG/TAT-QA/{model}/metric.json"
-                if tatqa_metric in zf.namelist():
-                    m = json.loads(zf.read(tatqa_metric).decode("utf-8"))
-                    tatqa_summary.append({
-                        "system": f"Traditional RAG ({model})",
-                        "questions": m.get("questions", 0),
-                        "hit1": round(m.get("hit@1", 0.0) * 100, 2),
-                        "hit5": round(m.get("hit@5", 0.0) * 100, 2),
-                        "em": round(m.get("answer_em", 0.0) * 100, 2),
-                        "scale_em": round(m.get("answer_and_scale_em", 0.0) * 100, 2),
-                    })
 
     # Align questions present in MixRAG + all loaded Traditional RAG models
     aligned_records: List[Dict[str, Any]] = []
@@ -226,7 +202,6 @@ def load_cs313_comparison(
     return {
         "aligned_count": len(aligned_records),
         "summary_doclibrag": summary_rows,
-        "summary_tatqa": tatqa_summary,
         "records": aligned_records,
         "trad_models": [m for m in TRAD_MODELS if m in trad_by_model],
     }
@@ -249,15 +224,6 @@ def main():
     for row in data["summary_doclibrag"]:
         h5 = f"{row['hit5_pct']:6.2f}%" if row["hit5_pct"] is not None else "    -  "
         print(f"{row['system']:<44} | {row['hit1_pct']:6.2f}% | {h5} | {row['em_pct']:6.2f}% | {row['f1_pct']:6.2f}%")
-
-    if data["summary_tatqa"]:
-        print("\n=== TAT-QA Traditional RAG Summary (from metric.json) ===")
-        for row in data["summary_tatqa"]:
-            print(
-                f"{row['system']:<32} | Q={row['questions']} | "
-                f"HiT@1={row['hit1']:.2f}% | HiT@5={row['hit5']:.2f}% | "
-                f"EM={row['em']:.2f}% | ScaleEM={row['scale_em']:.2f}%"
-            )
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -289,7 +255,6 @@ def main():
     payload = {
         "aligned_count": data["aligned_count"],
         "summary_doclibrag": data["summary_doclibrag"],
-        "summary_tatqa": data["summary_tatqa"],
         "mixrag_wins_over_gpt41mini_count": len(wins),
         "calculator_rescued_count": len(calc_rescued),
         "sample_mixrag_wins": wins[:15],

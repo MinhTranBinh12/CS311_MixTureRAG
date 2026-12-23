@@ -85,35 +85,80 @@ class MixRAGChatbot:
         use_bm25: bool = True,
         use_reranker: bool = True,
         use_calculator: bool = True,
+        memory_context: str = "",
+        retrieval_query: Optional[str] = None,
+        reuse_doc_uid: Optional[str] = None,
+        min_dense_score: float = 0.0,
     ) -> Dict[str, Any]:
         """Run Stage 1 (Hybrid Retrieval) -> Stage 2 (Top-theta + Recombine + LLM Rerank) -> Stage 3 (RECAP + AST Calc)."""
         t0 = time.perf_counter()
+        effective_query = (retrieval_query or question).strip()
+        reused_doc = False
+        max_dense_score = 1.0
+        candidate_uids: List[str] = []
+        recombined_docs: List[Dict[str, Any]] = []
 
-        candidate_uids, related_docs = self.retriever.retrieve_single(
-            question=question,
-            top_n_embedding=top_n_embedding,
-            top_n_bm25=top_n_bm25,
-            use_bm25=use_bm25,
-        )
-
-        filtered = filter_chunks(
-            [{"question": question, "related_doc": related_docs}],
-            max_total_tokens=self.config.get("max_rerank_tokens", 4000),
-        )
-        recombined_docs = filtered[0]["related_doc"] if filtered else related_docs
-
-        if use_reranker and recombined_docs:
-            top1_uids = self.reranker.rerank_single(question, recombined_docs)
+        if reuse_doc_uid and reuse_doc_uid in self.doc_map:
+            top_uid = reuse_doc_uid
+            top_doc = self.doc_map[top_uid]
+            candidate_uids = [top_uid]
+            reused_doc = True
         else:
-            top1_uids = candidate_uids[:1]
+            candidate_uids, related_docs = self.retriever.retrieve_single(
+                question=effective_query,
+                top_n_embedding=top_n_embedding,
+                top_n_bm25=top_n_bm25,
+                use_bm25=use_bm25,
+            )
+            max_dense_score = float(getattr(self.retriever, "last_max_dense_score", 0.0))
 
-        top_uid = top1_uids[0] if top1_uids else ""
-        top_doc = self.doc_map.get(top_uid)
+            if min_dense_score > 0.0 and max_dense_score < min_dense_score:
+                return {
+                    "question": question,
+                    "document_uid": "",
+                    "direct_answer": "",
+                    "formula": "",
+                    "formula_ans": "",
+                    "final_answer": (
+                        "Sorry, I cannot answer this question because I could not find sufficient "
+                        "evidence in the financial knowledge base."
+                    ),
+                    "used_calculator": False,
+                    "abstained": True,
+                    "reused_doc": False,
+                    "max_dense_score": round(max_dense_score, 4),
+                    "full_reasoning": (
+                        f"Evidence Guard triggered: max dense cosine similarity = {max_dense_score:.4f} "
+                        f"< threshold {min_dense_score:.2f}. Skipping Stage 2/3 to prevent hallucination."
+                    ),
+                    "candidate_uids": candidate_uids[:10],
+                    "recombined_docs": [],
+                    "top_doc": None,
+                    "latency_sec": round(time.perf_counter() - t0, 2),
+                }
+
+            filtered = filter_chunks(
+                [{"question": effective_query, "related_doc": related_docs}],
+                max_total_tokens=self.config.get("max_rerank_tokens", 4000),
+            )
+            recombined_docs = filtered[0]["related_doc"] if filtered else related_docs
+
+            if use_reranker and recombined_docs:
+                top1_uids = self.reranker.rerank_single(effective_query, recombined_docs)
+            else:
+                top1_uids = candidate_uids[:1]
+
+            top_uid = top1_uids[0] if top1_uids else ""
+            top_doc = self.doc_map.get(top_uid)
 
         self.qa.use_calculator = use_calculator
-        qa_res = self.qa.answer_single(question, top_doc)
+        qa_res = self.qa.answer_single(effective_query, top_doc, memory_context=memory_context)
 
         qa_res.update({
+            "question": question,
+            "abstained": False,
+            "reused_doc": reused_doc,
+            "max_dense_score": round(max_dense_score, 4),
             "candidate_uids": candidate_uids,
             "recombined_docs": recombined_docs,
             "top_doc": top_doc,

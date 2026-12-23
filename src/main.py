@@ -30,7 +30,7 @@ def parse_arguments():
         "--query_embedding_dir",
         type=str,
         default=None,
-        help="Optional folder with precomputed queries.jsonl + *_query_embeddings.npy (e.g., CS313_Result/.../embedding/TAT-QA)",
+        help="Optional folder with precomputed queries.jsonl + *_query_embeddings.npy (e.g., CS313_Result/.../embedding/DocLibRAG/test-questions)",
     )
     parser.add_argument("--top_n_embedding", type=int, help="Top-N documents from dense embedding retrieval")
     parser.add_argument("--top_n_bm25", type=int, help="Top-N documents from BM25 retrieval")

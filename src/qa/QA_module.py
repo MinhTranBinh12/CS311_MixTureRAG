@@ -69,6 +69,7 @@ class QA_module:
         information2: Any,
         question: str,
         model_RECAP_qa: Optional[str] = None,
+        memory_context: str = "",
     ) -> Tuple[str, str, Any, str]:
         """Call LLM with RECAP prompt and parse <answer> + ##formula## + AST safe_eval result."""
         active_model = model_RECAP_qa or self.model_RECAP_qa
@@ -89,6 +90,13 @@ class QA_module:
             retries = 5
             delay = 4.0
             full_answer = ""
+            sys_prompt = "You are a precise financial document analyst following the 5-step RECAP protocol."
+            if memory_context:
+                sys_prompt += (
+                    "\n\nRelevant agent memory & user preferences (follow user formatting/language preferences "
+                    "in your explanation while ALWAYS keeping `<final_answer>` and `##formula##` markers exact):\n"
+                    f"{memory_context}"
+                )
             for attempt in range(retries):
                 try:
                     response = self.client.chat.completions.create(
@@ -97,7 +105,7 @@ class QA_module:
                         messages=[
                             {
                                 "role": "system",
-                                "content": "You are a precise financial document analyst following the 5-step RECAP protocol.",
+                                "content": sys_prompt,
                             },
                             {"role": "user", "content": oneshot_prompt},
                         ],
@@ -177,6 +185,7 @@ class QA_module:
         question: str,
         document: Optional[Dict[str, Any]],
         model_RECAP_qa: Optional[str] = None,
+        memory_context: str = "",
     ) -> Dict[str, Any]:
         """Interactive single-question RECAP QA with external calculator verification."""
         if document is None:
@@ -194,7 +203,11 @@ class QA_module:
         paragraphs = document.get("paragraphs", [])
         tables = document.get("tables", [])
         full_reasoning, direct_ans, formula_ans, formula = self.call_oneshot_RECAP_prompt(
-            paragraphs, tables, question, model_RECAP_qa or self.model_RECAP_qa
+            paragraphs,
+            tables,
+            question,
+            model_RECAP_qa or self.model_RECAP_qa,
+            memory_context=memory_context,
         )
 
         # Rule-based selector (treats 0 / 0.0 as valid numeric result)

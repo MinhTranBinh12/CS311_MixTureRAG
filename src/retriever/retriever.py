@@ -34,7 +34,7 @@ class Retriever:
         """Initialize Retriever with documents, dense embeddings (pandas+numpy), and BM25 index."""
         self.documents = documents
         self.df_embedding = df_embedding.reset_index(drop=True)
-        # Drop redundant vector column from BM25 dataframe (e.g., TATQA full_bm25_corpus.pkl) to save RAM
+        # Drop redundant vector column from BM25 dataframe if present to save RAM
         if "ada_v2" in df_bm25.columns:
             df_bm25 = df_bm25.drop(columns=["ada_v2"])
         self.df_bm25 = df_bm25.reset_index(drop=True)
@@ -48,10 +48,14 @@ class Retriever:
         # shortcut: in-memory numpy matrix scan (~2k docs), upgrade to FAISS/Chroma when >50k chunks
         vec_path = self.df_embedding.attrs.get("emb_matrix_path") if not self.df_embedding.empty else None
         if vec_path and Path(vec_path).exists():
-            mat = np.load(vec_path).astype(np.float32, copy=False)
-            norms = np.linalg.norm(mat, axis=1, keepdims=True)
-            norms[norms == 0.0] = 1.0
-            self._emb_matrix = mat / norms
+            mat = np.load(vec_path, mmap_mode="r")
+            if mat.ndim == 2 and len(mat) > 0 and abs(float(np.linalg.norm(mat[0])) - 1.0) < 1e-3:
+                self._emb_matrix = mat
+            else:
+                arr = np.asarray(mat, dtype=np.float32)
+                norms = np.linalg.norm(arr, axis=1, keepdims=True)
+                norms[norms == 0.0] = 1.0
+                self._emb_matrix = arr / norms
         elif not self.df_embedding.empty and "ada_v2" in self.df_embedding.columns:
             mat = np.vstack([np.asarray(v, dtype=np.float32) for v in self.df_embedding["ada_v2"].tolist()])
             norms = np.linalg.norm(mat, axis=1, keepdims=True)
@@ -213,14 +217,17 @@ class Retriever:
         )
         emb_uids = df_doc_emb["document_uid"].tolist() if not df_doc_emb.empty else []
 
+        self.last_max_dense_score = float(df_chunks_emb["similarities"].max()) if not df_chunks_emb.empty else 0.0
         if use_bm25:
             df_doc_bm25, df_chunks_bm25 = self.bm25_retriever(
                 [question], top_n_bm25=top_n_bm25, metadata_filter=metadata_filter
             )
             bm25_uids = df_doc_bm25["document_uid"].tolist() if not df_doc_bm25.empty else []
+            self.last_max_bm25_score = float(df_chunks_bm25["bm25_scores"].max()) if not df_chunks_bm25.empty else 0.0
         else:
             df_chunks_bm25 = pd.DataFrame(columns=["document_uid", "content", "bm25_scores"])
             bm25_uids = []
+            self.last_max_bm25_score = 0.0
 
         related_uids, _, _ = self.ensembel_docs(emb_uids, bm25_uids)
 

@@ -42,32 +42,6 @@
       "f1_pct": 31.12
     }
   ],
-  "summary_tatqa": [
-    {
-      "system": "Traditional RAG (qwen2.5-7b)",
-      "questions": 1663,
-      "hit1": 22.37,
-      "hit5": 41.43,
-      "em": 11.49,
-      "scale_em": 8.72
-    },
-    {
-      "system": "Traditional RAG (gpt-4.1-mini)",
-      "questions": 1663,
-      "hit1": 22.37,
-      "hit5": 41.43,
-      "em": 14.55,
-      "scale_em": 11.97
-    },
-    {
-      "system": "Traditional RAG (gpt-4.1)",
-      "questions": 1663,
-      "hit1": 22.37,
-      "hit5": 41.43,
-      "em": 15.69,
-      "scale_em": 13.41
-    }
-  ],
   "mixrag_wins_over_gpt41mini_count": 249,
   "calculator_rescued_count": 46,
   "sample_mixrag_wins": [
